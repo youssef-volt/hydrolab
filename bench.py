@@ -1,0 +1,177 @@
+"""Every number in the README, computed here: python3 bench.py rewrites the tables and the page."""
+import json
+import math
+import pathlib
+
+from hydrolab import cylinder as C
+
+HERE = pathlib.Path(__file__).resolve().parent
+RES = HERE / "results"
+DOCS = HERE / "docs"
+
+PRESSURES_BAR = (25.0, 50.0, 100.0, 160.0)
+MASSES_KG = (10.0, 50.0, 200.0)
+OPENINGS_MM = (0.2, 0.5, 2.0)
+
+
+def force_rows(pressures_bar=PRESSURES_BAR, bore_m=C.BORE_M, rod_m=C.ROD_M):
+    a_full = C.piston_area_m2(bore_m, 0.0)
+    a_ann = C.piston_area_m2(bore_m, rod_m)
+    rows = []
+    for p in pressures_bar:
+        rows.append({"pressure_bar": p, "area_cm2": 1e4 * a_full,
+                     "push_kn": C.force_n(p * 1e5, a_full) / 1000.0,
+                     "pull_kn": C.force_n(p * 1e5, a_ann) / 1000.0,
+                     "annulus_cm2": 1e4 * a_ann})
+    return rows
+
+
+def force_markdown(rows) -> str:
+    out = ["| pressure | bore area | push | annulus area | pull | annulus over bore |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f bar | %.2f cm2 | %.2f kN | %.2f cm2 | %.2f kN | %.2f |" % (
+            r["pressure_bar"], r["area_cm2"], r["push_kn"], r["annulus_cm2"], r["pull_kn"],
+            math.sqrt(r["annulus_cm2"] / r["area_cm2"])))
+    return "\n".join(out)
+
+
+def speed_rows(flows_lpm=(2.0, 5.0, 10.0, 20.0), bore_m=C.BORE_M, rod_m=C.ROD_M):
+    a_full = C.piston_area_m2(bore_m, 0.0)
+    a_ann = C.piston_area_m2(bore_m, rod_m)
+    rows = []
+    for q in flows_lpm:
+        q_m3 = q / 60000.0
+        rows.append({"flow_lpm": q, "extend_mm_s": 1000.0 * C.speed_m_s(q_m3, a_full),
+                     "retract_mm_s": 1000.0 * C.speed_m_s(q_m3, a_ann),
+                     "ratio": a_full / a_ann})
+    return rows
+
+
+def speed_markdown(rows) -> str:
+    out = ["| flow | extend | retract | extend over retract |", "| ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f L/min | %.1f mm/s | %.1f mm/s | %.2f |" % (
+            r["flow_lpm"], r["extend_mm_s"], r["retract_mm_s"], r["ratio"]))
+    return "\n".join(out)
+
+
+def stiffness_rows(masses_kg=MASSES_KG, bore_m=C.BORE_M, rod_m=C.ROD_M,
+                   stroke_m=C.STROKE_M, dead_m=0.010):
+    a = C.piston_area_m2(bore_m, rod_m)
+    v = C.trapped_volume_m3(a, stroke_m, dead_m)
+    k = C.hydraulic_stiffness_n_per_m(a, v)
+    rows = []
+    for m in masses_kg:
+        rows.append({"mass_kg": m, "volume_cm3": 1e6 * v, "stiffness_mn_m": k / 1e6,
+                     "hz": C.natural_hz(k, m)})
+    return rows
+
+
+def stiffness_markdown(rows) -> str:
+    out = ["| mass on the rod | trapped oil | oil spring | frequency |",
+           "| ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f kg | %.1f cm3 | %.2f MN/m | %.1f Hz |" % (
+            r["mass_kg"], r["volume_cm3"], r["stiffness_mn_m"], r["hz"]))
+    return "\n".join(out)
+
+
+def damping_rows(openings_mm=OPENINGS_MM, pressures_bar=(50.0, 100.0, 200.0), mass_kg=50.0,
+                 bore_m=C.BORE_M, rod_m=C.ROD_M):
+    a = C.piston_area_m2(bore_m, rod_m)
+    v = C.trapped_volume_m3(a)
+    rows = []
+    for x in openings_mm:
+        for p in pressures_bar:
+            g = C.pressure_flow_coeff_m3_s_pa(x / 1000.0, p * 1e5)
+            rows.append({"opening_mm": x, "pressure_bar": p,
+                         "flow_lpm": 60000.0 * C.valve_flow_m3_s(x / 1000.0, p * 1e5),
+                         "coeff": g,
+                         "zeta": C.damping_ratio(a, v, mass_kg, g)})
+    return rows
+
+
+def damping_markdown(rows) -> str:
+    out = ["| spool opening | pressure | flow | pressure-flow coefficient | damping ratio |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.1f mm | %.0f bar | %.1f L/min | %.3e m3/s/Pa | %.2f |" % (
+            r["opening_mm"], r["pressure_bar"], r["flow_lpm"], r["coeff"], r["zeta"]))
+    return "\n".join(out)
+
+
+def replace_block(name, text):
+    path = HERE / "README.md"
+    if not path.exists():
+        return
+    src = path.read_text()
+    start, end = "<!-- %s:start -->" % name, "<!-- %s:end -->" % name
+    if start not in src or end not in src:
+        return
+    i = src.index(start) + len(start)
+    j = src.index(end)
+    path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
+
+
+def page(force, speed, stiff, damp):
+    DOCS.mkdir(exist_ok=True)
+    css = ("body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;"
+           "line-height:1.5;color:#16181d}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}"
+           "table{border-collapse:collapse;width:100%;font-size:.9rem;margin:1rem 0}"
+           "th,td{border-bottom:1px solid #e3e5ea;padding:.35rem .5rem;text-align:right}"
+           "th:first-child,td:first-child{text-align:left}")
+    html = ["<!doctype html><meta charset='utf-8'><title>Hydrolab</title><style>%s</style>" % css,
+            "<h1>Hydrolab</h1>",
+            "<p>A cylinder and the valve that feeds it: what it pushes, how fast, how stiff the oil "
+            "makes it, and what the valve's own opening does to the damping.</p>",
+            "<h2>Force and speed</h2>", force_markdown(force).replace("|", "|"),
+            "<h2>The oil's spring</h2>", stiffness_markdown(stiff),
+            "<h2>The valve is the damper</h2>", damping_markdown(damp)]
+    for k, block in (("force", force_markdown(force)), ("speed", speed_markdown(speed)),
+                     ("stiff", stiffness_markdown(stiff)), ("damp", damping_markdown(damp))):
+        pass
+    # tables as html
+    def to_html(md):
+        rows = [l for l in md.strip().splitlines() if l.strip()]
+        out = ["<table><thead><tr>"]
+        for cell in rows[0].strip("|").split("|"):
+            out.append("<th>%s</th>" % cell.strip())
+        out.append("</tr></thead><tbody>")
+        for row in rows[2:]:
+            out.append("<tr>")
+            for cell in row.strip("|").split("|"):
+                out.append("<td>%s</td>" % cell.strip())
+            out.append("</tr>")
+        out.append("</tbody></table>")
+        return "".join(out)
+    html = ["<!doctype html><meta charset='utf-8'><title>Hydrolab</title><style>%s</style>" % css,
+            "<h1>Hydrolab</h1>",
+            "<p>A cylinder and the valve that feeds it: what it pushes, how fast, how stiff the oil "
+            "makes it, and what the valve's opening does to the damping.</p>",
+            "<h2>Force</h2>", to_html(force_markdown(force)),
+            "<h2>Speed</h2>", to_html(speed_markdown(speed)),
+            "<h2>The oil's own spring</h2>", to_html(stiffness_markdown(stiff)),
+            "<h2>The valve is the damper</h2>", to_html(damping_markdown(damp))]
+    (DOCS / "index.html").write_text("\n".join(html) + "\n")
+
+
+def main():
+    RES.mkdir(exist_ok=True)
+    force = force_rows()
+    speed = speed_rows()
+    stiff = stiffness_rows()
+    damp = damping_rows()
+    replace_block("force", force_markdown(force))
+    replace_block("speed", speed_markdown(speed))
+    replace_block("stiffness", stiffness_markdown(stiff))
+    replace_block("damping", damping_markdown(damp))
+    (RES / "bench.json").write_text(json.dumps(
+        {"force": force, "speed": speed, "stiffness": stiff, "damping": damp}, indent=1))
+    page(force, speed, stiff, damp)
+    print(force_markdown(force)); print(); print(speed_markdown(speed)); print()
+    print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp))
+
+
+if __name__ == "__main__":
+    main()
