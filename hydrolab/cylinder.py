@@ -17,6 +17,8 @@ import math
 #: ISO VG 46 at 40 C: density and bulk modulus, both from the usual tables
 RHO_KG_M3 = 850.0
 BETA_PA = 1.6e9
+#: and its viscosity at the same 40 C, which is what the seal's clearance works against
+MU_PA_S = 0.046
 
 #: a small press: 50 mm bore, 30 mm rod, 200 mm stroke
 BORE_M = 0.050
@@ -143,3 +145,39 @@ def damping_ratio(area_m2: float, volume_m3: float, mass_kg: float, coeff_m3_s_p
     if coeff_m3_s_pa <= 0.0:
         return float("inf")
     return area_m2 ** 2 / (2.0 * coeff_m3_s_pa * math.sqrt(k * mass_kg))
+
+
+def seal_leak_m3_s(pressure_pa: float, clearance_m: float, bore_m: float = BORE_M,
+                   land_m: float = 0.010, mu_pa_s: float = MU_PA_S) -> float:
+    """What the piston seal's clearance leaks, as laminar flow in an annulus.
+
+    A seal is not a seal: it is a ring with a radial clearance ``h`` over a land ``L``, and the oil
+    crosses it as pressure-driven flow between two parallel surfaces of width ``pi D``:
+
+        Q = pi D h^3 dp / (12 mu L)
+
+    The cube is the whole story - a clearance doubled leaks eight times as much - and the length is
+    the only thing in the denominator a designer can spend to stop it.
+    """
+    if clearance_m < 0.0:
+        raise ValueError("a clearance is not negative")
+    if land_m <= 0.0:
+        raise ValueError("a land length is positive")
+    if mu_pa_s <= 0.0:
+        raise ValueError("a viscosity is positive")
+    return math.pi * bore_m * clearance_m ** 3 * pressure_pa / (12.0 * mu_pa_s * land_m)
+
+
+def seal_coeff_m3_s_pa(clearance_m: float, bore_m: float = BORE_M, land_m: float = 0.010,
+                       mu_pa_s: float = MU_PA_S) -> float:
+    """The seal's own pressure-flow slope, ``dQ/dp``, in the units the valve's damping uses.
+
+    This is the second path out of the trapped volume, and unlike the valve it is always open. The
+    question the section asks is whether it can damp the load on its own, so it goes into the same
+    ``damping_ratio`` as the valve does.
+    """
+    if land_m <= 0.0:
+        raise ValueError("a land length is positive")
+    if mu_pa_s <= 0.0:
+        raise ValueError("a viscosity is positive")
+    return math.pi * bore_m * clearance_m ** 3 / (12.0 * mu_pa_s * land_m)

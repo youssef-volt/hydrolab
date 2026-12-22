@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 48 checks
+python3 tests/test_hydrolab.py         # 52 checks
 ```
 
 ## Force
@@ -144,7 +144,44 @@ change with the air, so a softer oil makes the same valve a relatively stronger 
 at a 2 mm spool. So air in the oil does not simply soften the axis, it changes where it sits between
 underdamped and locked, and it does it without touching the valve.
 
-## Limits
+## The seal's clearance, which leaks but does not damp
+
+The Limits said there was no leakage past the piston seal. A seal is a ring with a radial clearance
+`h` over a land `L`, and the oil crosses it as pressure-driven flow between two surfaces of width
+`pi D`:
+
+```
+Q = pi D h^3 dp / (12 mu L)
+```
+
+which is the second way out of the trapped volume, and the only one open when the valve is shut.
+`seal_leak_m3_s` is that flow and `seal_coeff_m3_s_pa` is its slope, so it goes into the same
+`damping_ratio` the valve does. The clearance is the supplied number nobody measures once the cylinder
+is assembled, so it is swept; the viscosity is ISO VG 46 at 40 C, 46 mPa s, from the same tables the
+density and the bulk modulus come from.
+
+<!-- leak:start -->
+| seal clearance | leakage at 100 bar | piston creep | share of the valve's flow coefficient | damping ratio on the seal alone |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 um | 0.28 uL/s | 0.82 mm/h | 0.0001% | 1268144 |
+| 2 um | 2.28 uL/s | 6.52 mm/h | 0.0006% | 158518 |
+| 5 um | 35.57 uL/s | 101.90 mm/h | 0.0094% | 10145 |
+| 10 um | 284.56 uL/s | 815.22 mm/h | 0.0748% | 1268 |
+| 20 um | 2276.52 uL/s | 6521.74 mm/h | 0.5984% | 159 |
+<!-- leak:end -->
+
+The cube is the whole story: from a micron to twenty the flow goes up eight thousand times, and the
+creep with it, 0.8 mm/h to 6.5 m/h at 100 bar. On a 50 mm bore, 5 um of clearance drifts the piston
+100 mm/h under a held load, which is a number a designer can use and one the Limits could not give.
+
+Against the valve it is nothing. At a 2 mm spool and 100 bar the valve's coefficient is
+3.8e-11 m3/(s Pa) and even a 20 um clearance is 0.6% of it, so the damping ratio goes from 1.81 to
+1.80 - every damping number in this file survives the omission, which is worth knowing rather than
+assuming. What the seal does change is the shut case: with the valve closed it is the only path out of
+the volume, and a 20 um clearance alone gives the load a damping ratio of 159, so a shut valve leaves
+the axis locked rather than ringing. The Limits said there was no leakage; the honest version is that
+there is leakage, it is stiff, it drifts, and it does not touch the valve's numbers.
+
 ## Limits
 
 - **A model, not a machine.** No cylinder, valve or oil was measured. The bore, rod, stroke, pressure,
@@ -156,7 +193,11 @@ underdamped and locked, and it does it without touching the valve.
   modulus that falls with pressure in the oil itself rather than only through the gas.
 - **One volume, one pressure.** The two sides of the piston are separate volumes at different
   pressures and this treats one of them. No differential cylinder, no regeneration, no hose
-  capacitance, and no leakage past the piston seal.
+  capacitance. Leakage past the piston seal is in now (`seal_leak_m3_s`, the section above) as
+  laminar flow in the annulus, and it is a leak rather than a damper: a 5 um clearance drifts the
+  piston 100 mm/h at 100 bar while adding 0.01% to the valve's flow coefficient, so every damping
+  number here survives it - but a real lip seal's leakage is not a plain annulus, and the clearance
+  is supplied, not measured.
 - **The valve is a linearised orifice.** `Q = Cd w x sqrt(2 dp / rho)` and its slope at an operating
   point; no spool dynamics, no lap, no dead band, no flow forces, and no pressure override.
 - **The load is a mass on a spring.** No friction, no gravity, no structural compliance, and no

@@ -125,6 +125,41 @@ def air_rows(air_fractions=(0.0, 0.005, 0.01, 0.02, 0.05), pressure_bar=100.0, m
     return rows
 
 
+def leak_rows(clearances_um=(1.0, 2.0, 5.0, 10.0, 20.0), pressure_bar=100.0, mass_kg=50.0,
+              bore_m=C.BORE_M, rod_m=C.ROD_M, land_m=0.010, opening_mm=2.0) -> list[dict]:
+    """What the piston seal's clearance leaks, and whether it can damp the load on its own.
+
+    The Limits say there is no leakage past the piston seal. There is now: laminar flow in the
+    annulus between seal and bore, `pi D h^3 dp / (12 mu L)`, which is the second way out of the
+    trapped volume and the only one that is open when the valve is shut. The clearance is the
+    supplied number nobody measures once the cylinder is assembled, so it is swept.
+    """
+    area = C.piston_area_m2(bore_m, rod_m)
+    volume = C.trapped_volume_m3(area)
+    pressure = pressure_bar * 1e5
+    valve = C.pressure_flow_coeff_m3_s_pa(opening_mm * 1e-3, pressure)
+    rows = []
+    for h_um in clearances_um:
+        h = h_um * 1e-6
+        flow = C.seal_leak_m3_s(pressure, h, bore_m=bore_m, land_m=land_m)
+        coeff = C.seal_coeff_m3_s_pa(h, bore_m=bore_m, land_m=land_m)
+        rows.append({"clearance_um": h_um, "pressure_bar": pressure_bar,
+                     "flow_ul_s": 1e9 * flow,
+                     "creep_mm_h": 3.6e6 * C.speed_m_s(flow, area),
+                     "coeff": coeff, "valve_coeff": valve, "share": coeff / valve,
+                     "zeta": C.damping_ratio(area, volume, mass_kg, coeff)})
+    return rows
+
+
+def leak_markdown(rows) -> str:
+    out = ["| seal clearance | leakage at 100 bar | piston creep | share of the valve's flow coefficient | damping ratio on the seal alone |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f um | %.2f uL/s | %.2f mm/h | %.4f%% | %.0f |" % (
+            r["clearance_um"], r["flow_ul_s"], r["creep_mm_h"], 100.0 * r["share"], r["zeta"]))
+    return "\n".join(out)
+
+
 def air_markdown(rows) -> str:
     out = ["| air in the oil, by volume | effective bulk modulus | oil spring | frequency | damping ratio |",
            "| ---: | ---: | ---: | ---: | ---: |"]
@@ -148,7 +183,7 @@ def replace_block(name, text):
     path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
 
 
-def page(force, speed, stiff, damp):
+def page(force, speed, stiff, damp, air, leak):
     DOCS.mkdir(exist_ok=True)
     css = ("body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;"
            "line-height:1.5;color:#16181d}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}"
@@ -186,7 +221,9 @@ def page(force, speed, stiff, damp):
             "<h2>Force</h2>", to_html(force_markdown(force)),
             "<h2>Speed</h2>", to_html(speed_markdown(speed)),
             "<h2>The oil's own spring</h2>", to_html(stiffness_markdown(stiff)),
-            "<h2>The valve is the damper</h2>", to_html(damping_markdown(damp))]
+            "<h2>The valve is the damper</h2>", to_html(damping_markdown(damp)),
+            "<h2>Air in the oil</h2>", to_html(air_markdown(air)),
+            "<h2>The seal's clearance</h2>", to_html(leak_markdown(leak))]
     (DOCS / "index.html").write_text("\n".join(html) + "\n")
 
 
@@ -202,9 +239,12 @@ def main():
     replace_block("damping", damping_markdown(damp))
     air = air_rows()
     replace_block("air", air_markdown(air))
+    leak = leak_rows()
+    replace_block("leak", leak_markdown(leak))
     (RES / "bench.json").write_text(json.dumps(
-        {"force": force, "speed": speed, "stiffness": stiff, "damping": damp}, indent=1))
-    page(force, speed, stiff, damp)
+        {"force": force, "speed": speed, "stiffness": stiff, "damping": damp,
+         "air": air, "leak": leak}, indent=1))
+    page(force, speed, stiff, damp, air, leak)
     print(force_markdown(force)); print(); print(speed_markdown(speed)); print()
     print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp))
 

@@ -111,6 +111,20 @@ check("the README quotes the air table",
                                     "README.md")).read()
           for line in bench.air_markdown(_air).splitlines() if line.startswith("|")))
 
+_leak = bench.leak_rows()
+check("the seal's leakage is the annulus, pi D h^3 dp / (12 mu L), against the bore",
+      abs(_leak[0]["flow_ul_s"] - 1e9 * 3.141592653589793 * 0.050 * (1e-6) ** 3 * 100e5
+          / (12 * 0.046 * 0.010)) < 1e-12, _leak[0]["flow_ul_s"])
+check("and it goes with the cube of the clearance: five times the gap is 125 times the leak",
+      abs(_leak[2]["flow_ul_s"] / _leak[0]["flow_ul_s"] - 125.0) < 1e-9,
+      _leak[2]["flow_ul_s"] / _leak[0]["flow_ul_s"])
+check("a machinable clearance leaks and drifts but cannot damp against the valve: even 20 um is "
+      "under one per cent of the valve's flow coefficient, and alone it over-damps the load",
+      _leak[-1]["share"] < 0.01 and _leak[-1]["zeta"] > 100.0,
+      (_leak[-1]["share"], _leak[-1]["zeta"]))
+check("the README quotes the leak table",
+      all(line in readme for line in bench.leak_markdown(_leak).splitlines() if line.startswith("|")))
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 
