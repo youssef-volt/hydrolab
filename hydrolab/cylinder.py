@@ -60,6 +60,27 @@ def trapped_volume_m3(area_m2: float, stroke_m: float = STROKE_M, dead_m: float 
     return area_m2 * stroke_m + area_m2 * dead_m
 
 
+def effective_bulk_modulus_pa(pressure_pa: float, air_fraction: float = 0.0,
+                              beta_pa: float = BETA_PA) -> float:
+    """The oil's bulk modulus with air entrained in it.
+
+    Air is a gas and the oil is not. An isothermal bubble has a compressibility of ``1/p`` against the
+    oil's ``1/beta``, so the mixture's compliances add in proportion to the volume each takes:
+
+        1/beta_eff = 1/beta + air_fraction / p
+
+    which is ``beta_eff = beta p / (p + air_fraction beta)``. At 100 bar one per cent of air by volume
+    takes 1.6 GPa to 0.62 - a factor of two and a half from a per cent of something nobody put there.
+    """
+    if pressure_pa <= 0.0:
+        raise ValueError("an absolute pressure is positive")
+    if not 0.0 <= air_fraction < 1.0:
+        raise ValueError("the air is a fraction of the volume")
+    if air_fraction == 0.0:
+        return beta_pa
+    return beta_pa * pressure_pa / (pressure_pa + air_fraction * beta_pa)
+
+
 def hydraulic_stiffness_n_per_m(area_m2: float, volume_m3: float, beta_pa: float = BETA_PA) -> float:
     """k = beta A^2 / V: the oil is a spring, and the area is what makes it a stiff one."""
     if volume_m3 <= 0.0:

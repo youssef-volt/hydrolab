@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 44 checks
+python3 tests/test_hydrolab.py         # 48 checks
 ```
 
 ## Force
@@ -105,12 +105,55 @@ barely rising in pressure, and a nearly closed one locks it. And the damping *fa
 rises, because an orifice's slope goes as `Q / 2p` - a valve is a stiffer damper at low pressure than
 at high, which no viscous dashpot does.
 
+## Air in the oil, which is worth more than the oil
+
+The Limits say a real oil's bulk modulus falls with entrained air, that the effect is worth a factor
+of two, and that it is not in here at all. It is in now. Air is a gas and the oil is not: an
+isothermal bubble has a compressibility of `1/p` against the oil's `1/beta`, so the two compliances
+add in proportion to the volume each takes,
+
+```
+1 / beta_eff = 1 / beta + air_fraction / p
+```
+
+and everything downstream of the bulk modulus moves with it.
+
+```bash
+python3 -c "import bench; print(bench.air_markdown(bench.air_rows()))"
+```
+```
+<!-- air:start -->
+| air in the oil, by volume | effective bulk modulus | oil spring | frequency | damping ratio |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.0% | 1.60 GPa | 9.57 MN/m | 69.6 Hz | 0.95 |
+| 0.5% | 0.89 GPa | 5.32 MN/m | 51.9 Hz | 1.27 |
+| 1.0% | 0.62 GPa | 3.68 MN/m | 43.2 Hz | 1.53 |
+| 2.0% | 0.38 GPa | 2.28 MN/m | 34.0 Hz | 1.94 |
+| 5.0% | 0.18 GPa | 1.06 MN/m | 23.2 Hz | 2.85 |
+<!-- air:end -->
+```
+
+One per cent of air by volume - a figure a real system reaches after a badly bled fill, and which
+nobody can see - takes 1.6 GPa to 0.62 at 100 bar, so the oil's spring falls from 9.57 to 3.68 MN/m
+and the 50 kg on it rings at 43.2 Hz instead of 69.6. That is the factor of two the Limits were
+pointing at, and it is a factor on the frequency too, because the frequency is the square root of the
+same spring.
+
+The damping goes the other way, and that is the part worth noticing: the valve's coefficient does not
+change with the air, so a softer oil makes the same valve a relatively stronger damper - 0.95 to 1.53
+at a 2 mm spool. So air in the oil does not simply soften the axis, it changes where it sits between
+underdamped and locked, and it does it without touching the valve.
+
+## Limits
 ## Limits
 
 - **A model, not a machine.** No cylinder, valve or oil was measured. The bore, rod, stroke, pressure,
   bulk modulus and valve coefficients are all supplied values, and a real oil's bulk modulus falls with
-  pressure, with temperature and with entrained air - the last of which is worth a factor of two and is
-  not in here at all.
+  pressure and with temperature, and entrained air is in now (`effective_bulk_modulus_pa`, the
+  section above): one per cent by volume takes 1.6 GPa to 0.62 at 100 bar, the oil's spring from 9.57
+  to 3.68 MN/m, the frequency from 69.6 to 43.2 Hz and the damping ratio from 0.95 to 1.53. What is
+  not modelled is air that comes out of solution at a different rate than it goes back in, and a bulk
+  modulus that falls with pressure in the oil itself rather than only through the gas.
 - **One volume, one pressure.** The two sides of the piston are separate volumes at different
   pressures and this treats one of them. No differential cylinder, no regeneration, no hose
   capacitance, and no leakage past the piston seal.

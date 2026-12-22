@@ -92,6 +92,25 @@ for _name, _block in (("force", bench.force_markdown(bench.force_rows())),
         if _line.startswith("|"):
             check("the README quotes the %s table" % _name, _line in readme, _line)
 
+# --- air in the oil, which is worth more than the oil --------------------------------------
+_air = bench.air_rows()
+check("no air is the oil's own bulk modulus, and every number downstream of it is unchanged",
+      abs(_air[0]["bulk_modulus_pa"] - C.BETA_PA) < 1e-6
+      and abs(_air[0]["frequency_hz"] - C.natural_hz(
+          C.hydraulic_stiffness_n_per_m(C.piston_area_m2(C.BORE_M, C.ROD_M),
+                                        C.trapped_volume_m3(C.piston_area_m2(C.BORE_M, C.ROD_M))),
+          50.0)) < 1e-9, _air[0])
+check("one per cent of air at 100 bar takes the bulk modulus below 0.7 GPa",
+      _air[2]["air_fraction"] == 0.01 and _air[2]["bulk_modulus_pa"] < 0.7e9, _air[2])
+check("so the spring, the frequency and the damping all move with it, monotonically",
+      all(a["frequency_hz"] > b["frequency_hz"] and a["damping_ratio"] < b["damping_ratio"]
+          for a, b in zip(_air, _air[1:])),
+      [(r["frequency_hz"], r["damping_ratio"]) for r in _air])
+check("the README quotes the air table",
+      all(line in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                    "README.md")).read()
+          for line in bench.air_markdown(_air).splitlines() if line.startswith("|")))
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 

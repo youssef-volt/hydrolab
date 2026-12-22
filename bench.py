@@ -101,6 +101,40 @@ def damping_markdown(rows) -> str:
     return "\n".join(out)
 
 
+def air_rows(air_fractions=(0.0, 0.005, 0.01, 0.02, 0.05), pressure_bar=100.0, mass_kg=50.0,
+             opening_mm=2.0, bore_m=C.BORE_M, rod_m=C.ROD_M) -> list[dict]:
+    """What entrained air does to the oil's spring, the frequency and the valve's damping.
+
+    The Limits say a real oil's bulk modulus falls with entrained air, that the effect is worth a
+    factor of two, and that it is not in here at all. It is in now: the gas and the oil are
+    compliances in parallel, and every number downstream of the bulk modulus moves with it - the
+    spring, the frequency, and the damping ratio, which goes the other way because it divides by the
+    square root of the same spring.
+    """
+    area = C.piston_area_m2(bore_m, rod_m)
+    volume = C.trapped_volume_m3(area)
+    pressure = pressure_bar * 1e5
+    coeff = C.pressure_flow_coeff_m3_s_pa(opening_mm * 1e-3, pressure)
+    rows = []
+    for a in air_fractions:
+        beta = C.effective_bulk_modulus_pa(pressure, a)
+        k = C.hydraulic_stiffness_n_per_m(area, volume, beta)
+        rows.append({"air_fraction": a, "bulk_modulus_pa": beta, "stiffness_n_per_m": k,
+                     "frequency_hz": C.natural_hz(k, mass_kg),
+                     "damping_ratio": C.damping_ratio(area, volume, mass_kg, coeff, beta)})
+    return rows
+
+
+def air_markdown(rows) -> str:
+    out = ["| air in the oil, by volume | effective bulk modulus | oil spring | frequency | damping ratio |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.1f%% | %.2f GPa | %.2f MN/m | %.1f Hz | %.2f |" % (
+            100.0 * r["air_fraction"], r["bulk_modulus_pa"] / 1e9,
+            r["stiffness_n_per_m"] / 1e6, r["frequency_hz"], r["damping_ratio"]))
+    return "\n".join(out)
+
+
 def replace_block(name, text):
     path = HERE / "README.md"
     if not path.exists():
@@ -166,6 +200,8 @@ def main():
     replace_block("speed", speed_markdown(speed))
     replace_block("stiffness", stiffness_markdown(stiff))
     replace_block("damping", damping_markdown(damp))
+    air = air_rows()
+    replace_block("air", air_markdown(air))
     (RES / "bench.json").write_text(json.dumps(
         {"force": force, "speed": speed, "stiffness": stiff, "damping": damp}, indent=1))
     page(force, speed, stiff, damp)
