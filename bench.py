@@ -170,6 +170,47 @@ def air_markdown(rows) -> str:
     return "\n".join(out)
 
 
+HOSE_MODULI_MPA = (10.0, 100.0, 1000.0, 10000.0, 30000.0)
+
+
+def hose_rows(moduli_mpa=HOSE_MODULI_MPA, length_m=1.0, pressure_bar=100.0, mass_kg=50.0,
+              opening_mm=2.0, bore_m=C.BORE_M, rod_m=C.ROD_M) -> list[dict]:
+    """What the hose's wall adds to the compliance, and what that costs the axis.
+
+    The Limits said there was no hose capacitance. There is: the wall moves, the bore grows with it,
+    and a thin-walled tube gives ``dV/dp = V_h D (1 - nu^2) / (t E)`` - a capacitance in the same
+    units as the oil's, so the two add. The wall modulus is the number that decides whether the hose
+    matters at all, and on a real hose it is the braid's modulus rather than the rubber's, so it is
+    swept from a plain rubber tube to the braided wall.
+    """
+    area = C.piston_area_m2(bore_m, rod_m)
+    volume = C.trapped_volume_m3(area)
+    oil = C.oil_compliance_m3_pa(volume)
+    coeff = C.pressure_flow_coeff_m3_s_pa(opening_mm * 1e-3, pressure_bar * 1e5)
+    rows = []
+    for e_mpa in moduli_mpa:
+        wall = C.hose_compliance_m3_pa(length_m, modulus_pa=e_mpa * 1e6)
+        total = oil + wall
+        beta = C.equivalent_bulk_modulus_pa(volume, total)
+        k = C.stiffness_from_compliance_n_per_m(area, total)
+        rows.append({"modulus_mpa": e_mpa, "length_m": length_m, "oil_compliance": oil,
+                     "wall_compliance": wall, "ratio": wall / oil,
+                     "bulk_modulus_pa": beta, "stiffness_n_per_m": k,
+                     "frequency_hz": C.natural_hz(k, mass_kg),
+                     "damping_ratio": C.damping_ratio(area, volume, mass_kg, coeff, beta)})
+    return rows
+
+
+def hose_markdown(rows) -> str:
+    out = ["| the wall's hoop modulus | the hose's compliance over the oil's | equivalent bulk modulus | oil spring | frequency | damping ratio |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f MPa | %.4g | %.3f GPa | %.2f MN/m | %.1f Hz | %.2f |" % (
+            r["modulus_mpa"], r["ratio"], r["bulk_modulus_pa"] / 1e9,
+            r["stiffness_n_per_m"] / 1e6, r["frequency_hz"], r["damping_ratio"]))
+    return "\n".join(out)
+
+
 def replace_block(name, text):
     path = HERE / "README.md"
     if not path.exists():
@@ -183,7 +224,7 @@ def replace_block(name, text):
     path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
 
 
-def page(force, speed, stiff, damp, air, leak):
+def page(force, speed, stiff, damp, air, leak, hose):
     DOCS.mkdir(exist_ok=True)
     css = ("body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;"
            "line-height:1.5;color:#16181d}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}"
@@ -193,7 +234,7 @@ def page(force, speed, stiff, damp, air, leak):
     html = ["<!doctype html><meta charset='utf-8'><title>Hydrolab</title><style>%s</style>" % css,
             "<h1>Hydrolab</h1>",
             "<p>A cylinder and the valve that feeds it: what it pushes, how fast, how stiff the oil "
-            "makes it, and what the valve's own opening does to the damping.</p>",
+            "and the hose make it, and what the valve's own opening does to the damping.</p>",
             "<h2>Force and speed</h2>", force_markdown(force).replace("|", "|"),
             "<h2>The oil's spring</h2>", stiffness_markdown(stiff),
             "<h2>The valve is the damper</h2>", damping_markdown(damp)]
@@ -217,13 +258,14 @@ def page(force, speed, stiff, damp, air, leak):
     html = ["<!doctype html><meta charset='utf-8'><title>Hydrolab</title><style>%s</style>" % css,
             "<h1>Hydrolab</h1>",
             "<p>A cylinder and the valve that feeds it: what it pushes, how fast, how stiff the oil "
-            "makes it, and what the valve's opening does to the damping.</p>",
+            "and the hose make it, and what the valve's opening does to the damping.</p>",
             "<h2>Force</h2>", to_html(force_markdown(force)),
             "<h2>Speed</h2>", to_html(speed_markdown(speed)),
             "<h2>The oil's own spring</h2>", to_html(stiffness_markdown(stiff)),
             "<h2>The valve is the damper</h2>", to_html(damping_markdown(damp)),
             "<h2>Air in the oil</h2>", to_html(air_markdown(air)),
-            "<h2>The seal's clearance</h2>", to_html(leak_markdown(leak))]
+            "<h2>The seal's clearance</h2>", to_html(leak_markdown(leak)),
+            "<h2>The hose between the valve and the cylinder</h2>", to_html(hose_markdown(hose))]
     (DOCS / "index.html").write_text("\n".join(html) + "\n")
 
 
@@ -241,12 +283,16 @@ def main():
     replace_block("air", air_markdown(air))
     leak = leak_rows()
     replace_block("leak", leak_markdown(leak))
+    hose = hose_rows()
+    replace_block("hose", hose_markdown(hose))
     (RES / "bench.json").write_text(json.dumps(
         {"force": force, "speed": speed, "stiffness": stiff, "damping": damp,
-         "air": air, "leak": leak}, indent=1))
-    page(force, speed, stiff, damp, air, leak)
+         "air": air, "leak": leak, "hose": hose}, indent=1))
+    page(force, speed, stiff, damp, air, leak, hose)
     print(force_markdown(force)); print(); print(speed_markdown(speed)); print()
-    print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp))
+    print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp)); print()
+    print(air_markdown(air)); print(); print(leak_markdown(leak)); print()
+    print(hose_markdown(hose))
 
 
 if __name__ == "__main__":

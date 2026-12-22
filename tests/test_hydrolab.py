@@ -125,6 +125,53 @@ check("a machinable clearance leaks and drifts but cannot damp against the valve
 check("the README quotes the leak table",
       all(line in readme for line in bench.leak_markdown(_leak).splitlines() if line.startswith("|")))
 
+# --- the hose, which is the third spring ------------------------------------------------------
+_v_ann = C.trapped_volume_m3(a_ann)
+_hose = bench.hose_rows()
+check("the hose's compliance is the thin-walled tube's dV/dp = V D (1 - nu^2) / (t E), and two "
+      "metres of hose are two of it",
+      abs(C.hose_compliance_m3_pa(1.0)
+          - C.hose_volume_m3(1.0) * C.HOSE_BORE_M * (1.0 - C.HOSE_POISSON ** 2)
+          / (C.HOSE_WALL_M * C.HOSE_MODULUS_PA)) < 1e-30
+      and abs(C.hose_compliance_m3_pa(2.0) / C.hose_compliance_m3_pa(1.0) - 2.0) < 1e-12)
+check("and it is the same statement as the bulk modulus: the capacitance route gives back the air "
+      "section's spring to the last digit",
+      all(abs(C.stiffness_from_compliance_n_per_m(a_ann, C.oil_compliance_m3_pa(_v_ann)
+                                                 + C.air_compliance_m3_pa(_v_ann, 100e5, f))
+              - C.hydraulic_stiffness_n_per_m(a_ann, _v_ann, C.effective_bulk_modulus_pa(100e5, f)))
+          < 1e-9 * C.hydraulic_stiffness_n_per_m(a_ann, _v_ann, C.effective_bulk_modulus_pa(100e5, f))
+          for f in (0.0, 0.01, 0.05)))
+_rigid = bench.hose_rows(moduli_mpa=(1e12,))[0]
+_stiff = bench.stiffness_rows(masses_kg=(50.0,))[0]
+check("a hose stiff enough not to move gives back the oil's own spring and frequency to a part in "
+      "a million, which is what makes it a control and not a second model",
+      abs(_rigid["frequency_hz"] / _stiff["hz"] - 1.0) < 1e-6
+      and abs(_rigid["stiffness_n_per_m"] / (_stiff["stiffness_mn_m"] * 1e6) - 1.0) < 1e-6,
+      (_rigid["frequency_hz"], _stiff["hz"]))
+check("a plain rubber tube is ninety times the oil's compliance and takes the axis below 8 Hz, "
+      "while a braided one is under 5% of it and costs under 2% of the frequency",
+      _hose[0]["ratio"] > 90.0 and _hose[0]["frequency_hz"] < 8.0
+      and _hose[-1]["ratio"] < 0.05 and _hose[-1]["frequency_hz"] > 68.0,
+      (_hose[0]["ratio"], _hose[0]["frequency_hz"], _hose[-1]["ratio"], _hose[-1]["frequency_hz"]))
+_soft = C.hose_volume_m3(1.0) * C.HOSE_BORE_M * (1.0 - C.HOSE_POISSON ** 2) / (C.HOSE_WALL_M * C.oil_compliance_m3_pa(_v_ann))
+check("the crossover, where the hose's compliance equals the oil's, is a hoop modulus of 0.97 GPa: "
+      "the braid sits thirty times above it and the rubber a hundred below",
+      abs(_soft - 0.965e9) < 0.005e9 and 25.0 < C.HOSE_MODULUS_PA / _soft < 35.0
+      and _soft / 10e6 > 90.0, _soft)
+check("length is linear and the braid's cost is small: five metres is 16% of the oil's and 64.6 Hz, "
+      "where five metres of the plain tube is 483 times and 3.2 Hz",
+      abs(bench.hose_rows(length_m=5.0)[-1]["ratio"] - 5.0 * _hose[-1]["ratio"]) < 1e-9
+      and abs(bench.hose_rows(length_m=5.0)[-1]["frequency_hz"] - 64.6) < 0.1
+      and abs(bench.hose_rows(length_m=5.0)[0]["frequency_hz"] - 3.2) < 0.1,
+      (bench.hose_rows(length_m=5.0)[-1]["frequency_hz"], bench.hose_rows(length_m=5.0)[0]["frequency_hz"]))
+check("the line's quarter wave is 343 Hz at a metre and 213 Hz with one per cent of air, so a lumped "
+      "capacitance is honest at this axis's frequency and not above it",
+      abs(C.line_quarter_wave_hz(1.0) - 343.0) < 0.5
+      and abs(C.line_quarter_wave_hz(1.0, C.effective_bulk_modulus_pa(100e5, 0.01)) - 213.0) < 0.5
+      and C.line_quarter_wave_hz(1.0) > 4.0 * _hose[-1]["frequency_hz"])
+check("the README quotes the hose table",
+      all(line in readme for line in bench.hose_markdown(_hose).splitlines() if line.startswith("|")))
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 

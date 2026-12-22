@@ -1,13 +1,13 @@
 # Hydrolab
 
 A cylinder and the valve that feeds it, in closed form: what it pushes, how fast it moves, how stiff
-the oil makes it, and what the valve's own opening does to the damping. Nothing here was measured; the
+the oil and the hose make it, and what the valve's own opening does to the damping. Nothing here was measured; the
 bore, the rod, the pressure, the oil and the valve's coefficients are plausible values for a small
 press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 52 checks
+python3 tests/test_hydrolab.py         # 60 checks
 ```
 
 ## Force
@@ -182,6 +182,64 @@ the volume, and a 20 um clearance alone gives the load a damping ratio of 159, s
 the axis locked rather than ringing. The Limits said there was no leakage; the honest version is that
 there is leakage, it is stiff, it drifts, and it does not touch the valve's numbers.
 
+## The hose, which is the third spring in the circuit
+
+The Limits said there was no hose capacitance. There is one: the line between the valve and the
+cylinder holds oil, and its wall moves. A thin-walled tube held axially at its fittings carries a
+hoop strain of `p D (1 - nu^2) / (2 t E)`, the bore grows with it and the volume goes as the square
+of the bore, so
+
+```
+dV/dp = V_h D (1 - nu^2) / (t E)
+```
+
+which is a capacitance in the same units as the oil's `V / beta`, and the two add:
+
+```
+k = A^2 / (V / beta + C_hose)
+```
+
+That is the bookkeeping the air section above already uses, and it is the same physics: one
+compliance from a gas, one from a wall, both in parallel with the oil's own. `hose_compliance_m3_pa`
+is the wall's, and `equivalent_bulk_modulus_pa` reports the pair as the modulus the cylinder's own
+volume would need to be that soft.
+
+```bash
+python3 -c "import bench; print(bench.hose_markdown(bench.hose_rows()))"
+```
+```
+<!-- hose:start -->
+| the wall's hoop modulus | the hose's compliance over the oil's | equivalent bulk modulus | oil spring | frequency | damping ratio |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 MPa | 96.53 | 0.016 GPa | 0.10 MN/m | 7.1 Hz | 9.37 |
+| 100 MPa | 9.653 | 0.150 GPa | 0.90 MN/m | 21.3 Hz | 3.10 |
+| 1000 MPa | 0.9653 | 0.814 GPa | 4.87 MN/m | 49.7 Hz | 1.33 |
+| 10000 MPa | 0.09653 | 1.459 GPa | 8.73 MN/m | 66.5 Hz | 0.99 |
+| 30000 MPa | 0.03218 | 1.550 GPa | 9.28 MN/m | 68.6 Hz | 0.96 |
+<!-- hose:end -->
+```
+
+The modulus is the whole story, and the number that matters is not the rubber's. A plain tube of
+10 MPa gives the hose 96 times the oil's compliance and the axis rings at 7.1 Hz instead of 69.6:
+the hose is then the spring and the oil is beside the point. A braided hose is not that. Two layers
+of 0.4 mm wire at 70% coverage on 200 GPa is an `E t` of 1.1e8 N/m, which over the 3.7 mm wall is
+30 GPa, and at that modulus a metre of it is 3.2% of the oil's compliance: 1.4% off the frequency,
+69.6 to 68.6, and nothing off the damping ratio, 0.95 to 0.96. The crossover is at 0.97 GPa of hoop
+modulus, where the hose equals the oil; the braid sits thirty times above it and the rubber a
+hundred times below.
+
+Two things follow. A hose is not much softer than a pipe: a steel tube of the same bore with a 1 mm
+wall is an `E t` of 2.0e8, less than twice the braid's, so what makes a hydraulic hose stiff is the
+braid and not the liner, and a hose without one is not a spring in the circuit, it is the circuit.
+And length is linear where the modulus is not: 5 m of the braided hose is 16% of the oil's
+compliance and takes the axis to 64.6 Hz, while 5 m of the plain tube is 483 times the oil's and
+takes it to 3.2 Hz.
+
+The hose is a capacitance here and not a line, which holds while it is short against the wavelength.
+The oil carries sound at 1372 m/s, so a metre of line has its quarter wave at 343 Hz and 70 Hz is
+well below it; with one per cent of air in the oil the same line's quarter wave is 213 Hz. An axis
+that rings above that is a transmission-line problem and this file is not the model for it.
+
 ## Limits
 
 - **A model, not a machine.** No cylinder, valve or oil was measured. The bore, rod, stroke, pressure,
@@ -192,12 +250,17 @@ there is leakage, it is stiff, it drifts, and it does not touch the valve's numb
   not modelled is air that comes out of solution at a different rate than it goes back in, and a bulk
   modulus that falls with pressure in the oil itself rather than only through the gas.
 - **One volume, one pressure.** The two sides of the piston are separate volumes at different
-  pressures and this treats one of them. No differential cylinder, no regeneration, no hose
-  capacitance. Leakage past the piston seal is in now (`seal_leak_m3_s`, the section above) as
-  laminar flow in the annulus, and it is a leak rather than a damper: a 5 um clearance drifts the
-  piston 100 mm/h at 100 bar while adding 0.01% to the valve's flow coefficient, so every damping
-  number here survives it - but a real lip seal's leakage is not a plain annulus, and the clearance
-  is supplied, not measured.
+  pressures and this treats one of them. No differential cylinder and no regeneration. The hose's
+  capacitance is in now (`hose_compliance_m3_pa`, the section above): a metre of braided hose is
+  3.2% of the oil's compliance and costs 1.4% of the frequency, while an unbraided one is 96 times
+  the oil's and takes the axis from 69.6 Hz to 7.1 - but it enters as a lumped capacitance, so a
+  line whose quarter wave is near the axis frequency (343 Hz at a metre, 213 Hz with one per cent
+  of air) is not modelled, and the wall's modulus is supplied rather than measured. Leakage past
+  the piston seal is in now (`seal_leak_m3_s`, the section above) as laminar flow in the annulus,
+  and it is a leak rather than a damper: a 5 um clearance drifts the piston 100 mm/h at 100 bar
+  while adding 0.01% to the valve's flow coefficient, so every damping number here survives it -
+  but a real lip seal's leakage is not a plain annulus, and the clearance is supplied, not
+  measured.
 - **The valve is a linearised orifice.** `Q = Cd w x sqrt(2 dp / rho)` and its slope at an operating
   point; no spool dynamics, no lap, no dead band, no flow forces, and no pressure override.
 - **The load is a mass on a spring.** No friction, no gravity, no structural compliance, and no
@@ -208,7 +271,7 @@ there is leakage, it is stiff, it drifts, and it does not touch the valve's numb
 ## Layout
 
 ```
-hydrolab/cylinder.py   the closed forms: force, speed, stiffness, valve, damping
+hydrolab/cylinder.py   the closed forms: force, speed, stiffness, valve, damping, hose
 bench.py               every table in this file, and the page
 tests/test_hydrolab.py the checks, no pytest needed
 docs/index.html        the page bench.py writes

@@ -181,3 +181,105 @@ def seal_coeff_m3_s_pa(clearance_m: float, bore_m: float = BORE_M, land_m: float
     if mu_pa_s <= 0.0:
         raise ValueError("a viscosity is positive")
     return math.pi * bore_m * clearance_m ** 3 / (12.0 * mu_pa_s * land_m)
+
+
+# --- the hose, which is the other compliance in the circuit -------------------------------
+#: the line between the valve and the cylinder: 10 mm bore, a braided wall
+HOSE_BORE_M = 0.010
+HOSE_WALL_M = 0.0037
+#: The hoop-direction modulus of that wall, and it is the braid's rather than the rubber's: two
+#: layers of 0.4 mm wire at 70% coverage on 200 GPa is an ``E t`` of 1.12e8 N/m, which over a 3.7 mm
+#: wall is 30 GPa. The rubber on its own is three thousand times softer than that.
+HOSE_MODULUS_PA = 30.0e9
+#: rubber is very nearly incompressible
+HOSE_POISSON = 0.5
+
+
+def hose_volume_m3(length_m: float, bore_m: float = HOSE_BORE_M) -> float:
+    """The oil the line holds, which is the volume that expands."""
+    if length_m < 0.0:
+        raise ValueError("a hose length is not negative")
+    if bore_m <= 0.0:
+        raise ValueError("a bore is positive")
+    return 0.25 * math.pi * bore_m ** 2 * length_m
+
+
+def hose_compliance_m3_pa(length_m: float, bore_m: float = HOSE_BORE_M,
+                          wall_m: float = HOSE_WALL_M, modulus_pa: float = HOSE_MODULUS_PA,
+                          poisson: float = HOSE_POISSON) -> float:
+    """How much volume a hose gains per pascal: its wall is a spring in the same circuit.
+
+    A thin-walled tube held axially at its fittings carries a hoop strain of
+    ``p D (1 - nu^2) / (2 t E)``, the bore grows with it, and the volume goes as the square of the
+    bore:
+
+        dV/dp = V_h D (1 - nu^2) / (t E)
+
+    which is a capacitance in the same units as the oil's ``V / beta``, so the two simply add. The
+    wall modulus is what decides the number, and on a braided hose that modulus is the braid's.
+    """
+    if wall_m <= 0.0:
+        raise ValueError("a wall thickness is positive")
+    if modulus_pa <= 0.0:
+        raise ValueError("a wall modulus is positive")
+    if not 0.0 <= poisson <= 0.5:
+        raise ValueError("a wall's Poisson ratio is between nothing and a half")
+    volume = hose_volume_m3(length_m, bore_m)
+    return volume * bore_m * (1.0 - poisson ** 2) / (wall_m * modulus_pa)
+
+
+def oil_compliance_m3_pa(volume_m3: float, beta_pa: float = BETA_PA) -> float:
+    """``V / beta``: what the oil itself gives per pascal."""
+    if volume_m3 <= 0.0:
+        raise ValueError("a trapped volume is positive")
+    if beta_pa <= 0.0:
+        raise ValueError("a bulk modulus is positive")
+    return volume_m3 / beta_pa
+
+
+def air_compliance_m3_pa(volume_m3: float, pressure_pa: float, air_fraction: float) -> float:
+    """``air_fraction V / p``: the bubble's share, in the same units as the oil's.
+
+    This is the same statement as ``1/beta_eff = 1/beta + air_fraction/p`` written as a capacitance
+    instead of a modulus, which is what makes it add to the hose's without a second formula.
+    """
+    if pressure_pa <= 0.0:
+        raise ValueError("an absolute pressure is positive")
+    if not 0.0 <= air_fraction < 1.0:
+        raise ValueError("the air is a fraction of the volume")
+    return volume_m3 * air_fraction / pressure_pa
+
+
+def stiffness_from_compliance_n_per_m(area_m2: float, compliance_m3_pa: float) -> float:
+    """``k = A^2 / C``: the oil's own spring, with every compliance that adds to it."""
+    if area_m2 <= 0.0:
+        raise ValueError("an area is positive")
+    if compliance_m3_pa <= 0.0:
+        raise ValueError("a compliance is positive")
+    return area_m2 ** 2 / compliance_m3_pa
+
+
+def equivalent_bulk_modulus_pa(volume_m3: float, compliance_m3_pa: float) -> float:
+    """The modulus the trapped volume would need on its own to give that stiffness.
+
+    A hose does not have a bulk modulus - it has a compliance - so the honest number for a table is
+    the modulus the cylinder's own volume would have to have to be as soft as the pair of them.
+    """
+    if compliance_m3_pa <= 0.0:
+        raise ValueError("a compliance is positive")
+    return volume_m3 / compliance_m3_pa
+
+
+def line_quarter_wave_hz(length_m: float, beta_pa: float = BETA_PA,
+                         rho: float = RHO_KG_M3) -> float:
+    """Where a lumped capacitance stops being one: ``c / (4 L)`` with ``c = sqrt(beta / rho)``.
+
+    The hose is a capacitance in this file, which is true while the line is short against the
+    wavelength. Past a quarter wave the line's own inertia and compliance take over and the pressure
+    at the cylinder is no longer the pressure at the valve.
+    """
+    if length_m <= 0.0:
+        raise ValueError("a line length is positive")
+    if beta_pa <= 0.0 or rho <= 0.0:
+        raise ValueError("a modulus and a density are positive")
+    return math.sqrt(beta_pa / rho) / (4.0 * length_m)

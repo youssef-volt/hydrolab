@@ -228,5 +228,62 @@
    "share": 0.005984302940465622,
    "zeta": 158.51803054506112
   }
+ ],
+ "hose": [
+  {
+   "modulus_mpa": 10.0,
+   "length_m": 1.0,
+   "oil_compliance": 1.649336143134642e-13,
+   "wall_compliance": 1.592023304184017e-11,
+   "ratio": 96.5250965250965,
+   "bulk_modulus_pa": 16406033.493012397,
+   "stiffness_n_per_m": 98173.47484989687,
+   "frequency_hz": 7.052323260484034,
+   "damping_ratio": 9.368076592990162
+  },
+  {
+   "modulus_mpa": 100.0,
+   "length_m": 1.0,
+   "oil_compliance": 1.649336143134642e-13,
+   "wall_compliance": 1.5920233041840167e-12,
+   "ratio": 9.652509652509648,
+   "bulk_modulus_pa": 150199347.58970648,
+   "stiffness_n_per_m": 898790.794212956,
+   "frequency_hz": 21.338527024667556,
+   "damping_ratio": 3.0961230072894326
+  },
+  {
+   "modulus_mpa": 1000.0,
+   "length_m": 1.0,
+   "oil_compliance": 1.649336143134642e-13,
+   "wall_compliance": 1.5920233041840167e-13,
+   "ratio": 0.9652509652509649,
+   "bulk_modulus_pa": 814145383.1041259,
+   "stiffness_n_per_m": 4871834.580026611,
+   "frequency_hz": 49.6799781681699,
+   "damping_ratio": 1.3298456822807072
+  },
+  {
+   "modulus_mpa": 10000.0,
+   "length_m": 1.0,
+   "oil_compliance": 1.649336143134642e-13,
+   "wall_compliance": 1.592023304184017e-14,
+   "ratio": 0.0965250965250965,
+   "bulk_modulus_pa": 1459154929.5774648,
+   "stiffness_n_per_m": 8731562.680399803,
+   "frequency_hz": 66.50910711419044,
+   "damping_ratio": 0.9933482395021431
+  },
+  {
+   "modulus_mpa": 30000.0,
+   "length_m": 1.0,
+   "oil_compliance": 1.649336143134642e-13,
+   "wall_compliance": 5.306744347280056e-15,
+   "ratio": 0.03217503217503216,
+   "bulk_modulus_pa": 1550124688.2793016,
+   "stiffness_n_per_m": 9275924.443517,
+   "frequency_hz": 68.55098992698923,
+   "damping_ratio": 0.9637600351666025
+  }
  ]
 }
