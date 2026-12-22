@@ -204,6 +204,53 @@ def hose_volume_m3(length_m: float, bore_m: float = HOSE_BORE_M) -> float:
     return 0.25 * math.pi * bore_m ** 2 * length_m
 
 
+def line_resonance_hz(length_m: float, piston_area_m2: float, volume_m3: float,
+                      mass_kg: float, beta_pa: float = BETA_PA, rho_kg_m3: float = RHO_KG_M3,
+                      bore_m: float = HOSE_BORE_M) -> float:
+    """The axis frequency with the hose as a line rather than a lumped capacitance.
+
+    A lumped hose is one spring; a real one is a distributed one, and at a quarter of a wavelength it
+    stops behaving like a spring at all. The line is lossless here - the same bulk modulus and density
+    as the oil - so its wave speed is ``c = sqrt(beta/rho)``, its characteristic impedance is
+    ``Z0 = rho c / A_h``, and the cylinder at the far end is a capacitance ``C = V/beta`` carrying the
+    load ``m``:
+
+        Z_L = j (omega m / A^2 - 1 / (omega C))
+
+    The valve end is a pressure node, so the axis is where the input impedance of the line vanishes,
+
+        tan(k L) = -(omega m / A^2 - 1 / (omega C)) / Z0,     k = omega / c
+
+    which is transcendental and is solved here by a bisection below the quarter wave. The lumped model
+    is the same circuit with the line replaced by ``V_h D (1 - nu^2) / (t E)``, and the two agree only
+    while the line is short compared with a wavelength.
+    """
+    if length_m <= 0.0 or mass_kg <= 0.0:
+        raise ValueError("a line needs a length and a load")
+    c = math.sqrt(beta_pa / rho_kg_m3)
+    hose_area = math.pi * (0.5 * bore_m) ** 2
+    z0 = rho_kg_m3 * c / hose_area
+    cap = volume_m3 / beta_pa
+
+    def f(omega):
+        k = omega / c
+        return (math.tan(k * length_m)
+                + (omega * mass_kg / piston_area_m2 ** 2 - 1.0 / (omega * cap)) / z0)
+
+    # the first pole of tan is the quarter wave, where the line is a short; the axis sits below it
+    lo = 1e-6
+    hi = math.pi * c / (2.0 * length_m) * 0.999
+    if f(lo) * f(hi) > 0.0:
+        raise ValueError("no axis below the quarter wave")
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if f(lo) * f(mid) <= 0.0:
+            hi = mid
+        else:
+            lo = mid
+    return 0.5 * (lo + hi) / (2.0 * math.pi)
+
+
 def hose_compliance_m3_pa(length_m: float, bore_m: float = HOSE_BORE_M,
                           wall_m: float = HOSE_WALL_M, modulus_pa: float = HOSE_MODULUS_PA,
                           poisson: float = HOSE_POISSON) -> float:

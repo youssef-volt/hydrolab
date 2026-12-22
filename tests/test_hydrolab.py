@@ -172,6 +172,25 @@ check("the line's quarter wave is 343 Hz at a metre and 213 Hz with one per cent
 check("the README quotes the hose table",
       all(line in readme for line in bench.hose_markdown(_hose).splitlines() if line.startswith("|")))
 
+# --- the hose as a line ---------------------------------------------------------------------
+_line = bench.hose_line_rows()
+check("a line short enough for its oil not to weigh anything agrees with the lumped capacitance",
+      abs(_line[0]["lumped_over_line"] - 1.0) < 0.10, _line[0]["lumped_over_line"])
+check("the line is always the softer of the two, because a series inertance lowers the axis",
+      all(r["lumped_over_line"] > 1.0 for r in _line),
+      [round(r["lumped_over_line"], 3) for r in _line])
+check("and the disagreement grows with the length, monotonically",
+      all(b["lumped_over_line"] > a["lumped_over_line"] for a, b in zip(_line, _line[1:])),
+      [round(r["lumped_over_line"], 3) for r in _line])
+check("the quarter wave at a metre is the 343 Hz the hose section quotes",
+      abs(_line[1]["quarter_wave_hz"] - 343.0) < 1.0, _line[1]["quarter_wave_hz"])
+check("with no length the line and the lumped model are the same circuit",
+      abs(bench.hose_line_rows(lengths=(1e-4,))[0]["lumped_over_line"] - 1.0) < 0.01)
+check("the README quotes the hose-line table, row for row",
+      all(ln in open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                  "README.md")).read()
+          for ln in bench.hose_line_markdown(_line).splitlines() if ln.startswith("|")))
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 

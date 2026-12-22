@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 60 checks
+python3 tests/test_hydrolab.py         # 66 checks
 ```
 
 ## Force
@@ -235,10 +235,50 @@ And length is linear where the modulus is not: 5 m of the braided hose is 16% of
 compliance and takes the axis to 64.6 Hz, while 5 m of the plain tube is 483 times the oil's and
 takes it to 3.2 Hz.
 
-The hose is a capacitance here and not a line, which holds while it is short against the wavelength.
-The oil carries sound at 1372 m/s, so a metre of line has its quarter wave at 343 Hz and 70 Hz is
-well below it; with one per cent of air in the oil the same line's quarter wave is 213 Hz. An axis
-that rings above that is a transmission-line problem and this file is not the model for it.
+The hose is a capacitance in that section and not a line, and the section below asks how far that
+holds: not as far as the quarter wave, because a lumped capacitance has the hose's compliance and none
+of the oil's mass inside it, and that mass is a series inertance.
+
+## The hose as a line, which is not only a quarter-wave question
+
+The section above models the hose as a capacitance and says why that is enough: the oil carries sound
+at `sqrt(beta/rho) = 1372` m/s, so a metre of line has its quarter wave at 343 Hz and the axis is at
+70 Hz. The Limits repeat the caveat - a line whose quarter wave is near the axis is not modelled.
+
+That caveat is true and it is not the whole of it. A lumped capacitance has the hose's compliance and
+none of the oil's mass inside the hose, and that mass is a series inertance between the valve and the
+cylinder: it adds to what the valve has to drive, which lowers the axis whether or not a quarter wave
+is anywhere near it. `line_resonance_hz` is the same circuit with the hose as a lossless line -
+`Z0 = rho c / A_h`, the cylinder's `V/beta` and the mass as the load at the far end, and the valve end
+a pressure node, so the axis is the first root of
+
+```
+tan(k L) = -(omega m / A^2 - 1 / (omega C)) / Z0,      k = omega / c
+```
+
+solved by bisection below the quarter wave.
+
+```bash
+python3 -c "import bench; print(bench.hose_line_markdown(bench.hose_line_rows()))"
+```
+```
+<!-- hose_line:start -->
+| hose length | lumped capacitance | as a line | lumped over line | quarter wave | the hose's own oil |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 m | 69.09 Hz | 64.33 Hz | 1.074 | 686 Hz | 0.03 kg |
+| 1.0 m | 68.55 Hz | 59.93 Hz | 1.144 | 343 Hz | 0.07 kg |
+| 2.0 m | 67.51 Hz | 52.76 Hz | 1.279 | 171 Hz | 0.13 kg |
+| 4.0 m | 65.55 Hz | 42.19 Hz | 1.554 | 86 Hz | 0.27 kg |
+
+The lumped model is not wrong only near the quarter wave. At 0.5 m the two agree to 7%, at
+1.0 m the lumped one is 14% high, and by 4.0 m it is 55% high while the quarter wave is
+still 2.0 times the axis frequency. What the lumped model leaves out is the mass of oil in
+the hose - 0.27 kg at 4.0 m - which is a series inertance, and a series inertance lowers a
+resonance the way an added mass always does. So the Limits' sentence needs one qualifier: it
+is not only a line whose quarter wave is near the axis that is unmodelled, it is any line
+long enough for its oil to weigh something.
+<!-- hose_line:end -->
+```
 
 ## Limits
 
@@ -255,7 +295,10 @@ that rings above that is a transmission-line problem and this file is not the mo
   3.2% of the oil's compliance and costs 1.4% of the frequency, while an unbraided one is 96 times
   the oil's and takes the axis from 69.6 Hz to 7.1 - but it enters as a lumped capacitance, so a
   line whose quarter wave is near the axis frequency (343 Hz at a metre, 213 Hz with one per cent
-  of air) is not modelled, and the wall's modulus is supplied rather than measured. Leakage past
+  of air) is not modelled, and the wall's modulus is supplied rather than measured. The line is in now
+  (`line_resonance_hz`, the section below), and it says the lumped capacitance was worse than that
+  caveat implied: it has none of the hose's own oil mass, so it is 7% high at half a metre, 14% at one
+  and 55% at four, all of them well below the quarter wave. Leakage past
   the piston seal is in now (`seal_leak_m3_s`, the section above) as laminar flow in the annulus,
   and it is a leak rather than a damper: a 5 um clearance drifts the piston 100 mm/h at 100 bar
   while adding 0.01% to the valve's flow coefficient, so every damping number here survives it -

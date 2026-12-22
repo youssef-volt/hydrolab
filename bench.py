@@ -201,6 +201,66 @@ def hose_rows(moduli_mpa=HOSE_MODULI_MPA, length_m=1.0, pressure_bar=100.0, mass
     return rows
 
 
+#: hose lengths the line table walks, metres: from a short run to a real installation
+HOSE_LENGTHS = (0.5, 1.0, 2.0, 4.0)
+
+
+def hose_line_rows(lengths=HOSE_LENGTHS, pressure_bar=100.0, mass_kg=50.0,
+                   modulus_mpa=30.0e3, bore_m=C.BORE_M, rod_m=C.ROD_M) -> list[dict]:
+    """The hose as a line, against the hose as a capacitance.
+
+    The Limits say the hose "enters as a lumped capacitance, so a line whose quarter wave is near the
+    axis frequency is not modelled". That is true and it is not the whole of it: a lumped capacitance
+    has the hose's compliance and none of the oil's mass inside the hose, and the mass is a series
+    inertance that lowers the axis whether or not the quarter wave is anywhere near it. This walks the
+    length and reports both, with the quarter wave beside them so the reader can see how far from it
+    the disagreement starts.
+    """
+    area = C.piston_area_m2(bore_m, rod_m)
+    volume = C.trapped_volume_m3(area)
+    oil = C.oil_compliance_m3_pa(volume)
+    rows = []
+    for length in lengths:
+        wall = C.hose_compliance_m3_pa(length, modulus_pa=modulus_mpa * 1e6)
+        total = oil + wall
+        k = C.stiffness_from_compliance_n_per_m(area, total)
+        lumped = C.natural_hz(k, mass_kg)
+        line = C.line_resonance_hz(length, area, volume, mass_kg, bore_m=C.HOSE_BORE_M)
+        quarter = math.sqrt(C.BETA_PA / C.RHO_KG_M3) / (4.0 * length)
+        rows.append({"length_m": length, "lumped_hz": lumped, "line_hz": line,
+                     "lumped_over_line": lumped / line, "quarter_wave_hz": quarter,
+                     "quarter_wave_over_axis": quarter / line,
+                     "hose_inertance_kg": C.RHO_KG_M3 * length * math.pi
+                     * (0.5 * C.HOSE_BORE_M) ** 2})
+    return rows
+
+
+def hose_line_markdown(rows) -> str:
+    import textwrap
+    out = ["| hose length | lumped capacitance | as a line | lumped over line | quarter wave |"
+           " the hose's own oil |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.1f m | %.2f Hz | %.2f Hz | %.3f | %.0f Hz | %.2f kg |" % (
+            r["length_m"], r["lumped_hz"], r["line_hz"], r["lumped_over_line"],
+            r["quarter_wave_hz"], r["hose_inertance_kg"]))
+    out.append("")
+    first, last = rows[0], rows[-1]
+    out.append(textwrap.fill(
+        "The lumped model is not wrong only near the quarter wave. At %.1f m the two agree to %.0f%%, "
+        "at %.1f m the lumped one is %.0f%% high, and by %.1f m it is %.0f%% high while the quarter "
+        "wave is still %.1f times the axis frequency. What the lumped model leaves out is the mass of "
+        "oil in the hose - %.2f kg at %.1f m - which is a series inertance, and a series inertance "
+        "lowers a resonance the way an added mass always does. So the Limits' sentence needs one "
+        "qualifier: it is not only a line whose quarter wave is near the axis that is unmodelled, it "
+        "is any line long enough for its oil to weigh something." % (
+            first["length_m"], 100.0 * (first["lumped_over_line"] - 1.0), 1.0,
+            100.0 * (rows[1]["lumped_over_line"] - 1.0), last["length_m"],
+            100.0 * (last["lumped_over_line"] - 1.0), last["quarter_wave_over_axis"],
+            last["hose_inertance_kg"], last["length_m"]), width=92))
+    return "\n".join(out)
+
+
 def hose_markdown(rows) -> str:
     out = ["| the wall's hoop modulus | the hose's compliance over the oil's | equivalent bulk modulus | oil spring | frequency | damping ratio |",
            "| ---: | ---: | ---: | ---: | ---: | ---: |"]
@@ -224,7 +284,7 @@ def replace_block(name, text):
     path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
 
 
-def page(force, speed, stiff, damp, air, leak, hose):
+def page(force, speed, stiff, damp, air, leak, hose, line):
     DOCS.mkdir(exist_ok=True)
     css = ("body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;"
            "line-height:1.5;color:#16181d}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}"
@@ -265,7 +325,9 @@ def page(force, speed, stiff, damp, air, leak, hose):
             "<h2>The valve is the damper</h2>", to_html(damping_markdown(damp)),
             "<h2>Air in the oil</h2>", to_html(air_markdown(air)),
             "<h2>The seal's clearance</h2>", to_html(leak_markdown(leak)),
-            "<h2>The hose between the valve and the cylinder</h2>", to_html(hose_markdown(hose))]
+            "<h2>The hose between the valve and the cylinder</h2>", to_html(hose_markdown(hose)),
+            "<h2>The hose as a line, which is not only a quarter-wave question</h2>",
+            to_html(hose_line_markdown(line))]
     (DOCS / "index.html").write_text("\n".join(html) + "\n")
 
 
@@ -285,10 +347,12 @@ def main():
     replace_block("leak", leak_markdown(leak))
     hose = hose_rows()
     replace_block("hose", hose_markdown(hose))
+    line = hose_line_rows()
+    replace_block("hose_line", hose_line_markdown(line))
     (RES / "bench.json").write_text(json.dumps(
         {"force": force, "speed": speed, "stiffness": stiff, "damping": damp,
          "air": air, "leak": leak, "hose": hose}, indent=1))
-    page(force, speed, stiff, damp, air, leak, hose)
+    page(force, speed, stiff, damp, air, leak, hose, line)
     print(force_markdown(force)); print(); print(speed_markdown(speed)); print()
     print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp)); print()
     print(air_markdown(air)); print(); print(leak_markdown(leak)); print()
