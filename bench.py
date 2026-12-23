@@ -294,8 +294,8 @@ def hose_line_rows(lengths=HOSE_LENGTHS, pressure_bar=100.0, mass_kg=50.0,
     return rows
 
 
-def hose_line_markdown(rows) -> str:
-    import textwrap
+def hose_line_table(rows) -> str:
+    """The table on its own: a page that renders it as html cannot take a paragraph in the same string."""
     out = ["| hose length | lumped capacitance | as a line | lumped over line | quarter wave |"
            " the hose's own oil |",
            "| ---: | ---: | ---: | ---: | ---: | ---: |"]
@@ -303,9 +303,13 @@ def hose_line_markdown(rows) -> str:
         out.append("| %.1f m | %.2f Hz | %.2f Hz | %.3f | %.0f Hz | %.2f kg |" % (
             r["length_m"], r["lumped_hz"], r["line_hz"], r["lumped_over_line"],
             r["quarter_wave_hz"], r["hose_inertance_kg"]))
-    out.append("")
+    return "\n".join(out)
+
+
+def hose_line_note(rows) -> str:
+    import textwrap
     first, last = rows[0], rows[-1]
-    out.append(textwrap.fill(
+    return textwrap.fill(
         "The lumped model is not wrong only near the quarter wave. At %.1f m the two agree to %.0f%%, "
         "at %.1f m the lumped one is %.0f%% high, and by %.1f m it is %.0f%% high while the quarter "
         "wave is still %.1f times the axis frequency. What the lumped model leaves out is the mass of "
@@ -316,8 +320,12 @@ def hose_line_markdown(rows) -> str:
             first["length_m"], 100.0 * (first["lumped_over_line"] - 1.0), 1.0,
             100.0 * (rows[1]["lumped_over_line"] - 1.0), last["length_m"],
             100.0 * (last["lumped_over_line"] - 1.0), last["quarter_wave_over_axis"],
-            last["hose_inertance_kg"], last["length_m"]), width=92))
-    return "\n".join(out)
+            last["hose_inertance_kg"], last["length_m"]), width=92)
+
+
+def hose_line_markdown(rows) -> str:
+    """The table and the paragraph under it, which is what the README block carries."""
+    return hose_line_table(rows) + "\n\n" + hose_line_note(rows)
 
 
 def hose_markdown(rows) -> str:
@@ -378,7 +386,7 @@ def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line):
             "<h2>The seal's clearance</h2>", to_html(leak_markdown(leak)),
             "<h2>The hose between the valve and the cylinder</h2>", to_html(hose_markdown(hose)),
             "<h2>The hose as a line, which is not only a quarter-wave question</h2>",
-            to_html(hose_line_markdown(line))]
+            to_html(hose_line_table(line))]
     (DOCS / "index.html").write_text("\n".join(html) + "\n")
 
 

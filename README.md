@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 75 checks
+python3 tests/test_hydrolab.py         # 77 checks
 ```
 
 ## Force

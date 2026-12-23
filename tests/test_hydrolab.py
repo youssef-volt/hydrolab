@@ -225,6 +225,15 @@ check("the README quotes the differential and regeneration tables",
           for line in (bench.differential_markdown(_diff) + "\n\n"
                        + bench.regeneration_markdown(_regen)).splitlines() if line.startswith("|")))
 
+# the page is html built from those same tables: a paragraph inside a table's markdown turns into rows
+_page = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                          "docs", "index.html")).read()
+_widths = [r.count("<td>") + r.count("<th>") for r in _page.split("<tr>")[1:]]
+check("every row on the page is a row of a table, not a paragraph that landed in one",
+      all(w > 1 for w in _widths), sorted(set(_widths)))
+check("the page carries the differential and the regeneration tables",
+      "The other side of the piston" in _page and "156.25 bar" in _page)
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 
