@@ -35,6 +35,52 @@ def piston_area_m2(bore_m: float = BORE_M, rod_m: float = 0.0) -> float:
     return 0.25 * math.pi * (bore_m ** 2 - rod_m ** 2)
 
 
+def rod_area_m2(bore_m: float = BORE_M, rod_m: float = ROD_M) -> float:
+    """The rod's own cross-section, m2 - the area a regenerated circuit pushes on.
+
+    It is also the difference between the two piston areas, which is why a regenerated cylinder is
+    slow to push and quick to move: the oil it displaces from the annulus goes back into the bore, so
+    the volume that has to be filled per millimetre of travel is the rod's, not the bore's.
+    """
+    if rod_m <= 0.0 or rod_m >= bore_m:
+        raise ValueError("a rod is between nothing and the bore")
+    return 0.25 * math.pi * rod_m ** 2
+
+
+def differential_force_n(pressure_pa: float, back_pressure_pa: float,
+                         bore_m: float = BORE_M, rod_m: float = ROD_M) -> float:
+    """The net extending force with oil on both sides: ``p1 A1 - p2 A2``.
+
+    The Force section sets the annulus to tank, which is one end of this and not the usual case: a
+    cylinder pushing against a load through a valve or a restrictor has back pressure on the rod side,
+    and it is subtracted from the area that is larger.
+    """
+    return (force_n(pressure_pa, piston_area_m2(bore_m, 0.0))
+            - force_n(back_pressure_pa, piston_area_m2(bore_m, rod_m)))
+
+
+def stall_back_pressure_pa(pressure_pa: float, bore_m: float = BORE_M,
+                           rod_m: float = ROD_M) -> float:
+    """The back pressure at which the net extending force is nothing: ``p1 A1 / A2``.
+
+    It is the area ratio, so a 50 mm bore with a 30 mm rod stalls at 1.56 times its supply pressure -
+    which is why a cylinder on a meter-out flow control can hold a load still with the pump running.
+    """
+    return pressure_pa * piston_area_m2(bore_m, 0.0) / piston_area_m2(bore_m, rod_m)
+
+
+def regeneration_force_n(pressure_pa: float, bore_m: float = BORE_M,
+                         rod_m: float = ROD_M) -> float:
+    """Both sides on the supply: ``p (A1 - A2)``, which is the supply pressure on the rod's area."""
+    return force_n(pressure_pa, rod_area_m2(bore_m, rod_m))
+
+
+def regeneration_speed_m_s(flow_m3_s: float, bore_m: float = BORE_M,
+                           rod_m: float = ROD_M) -> float:
+    """``v = Q / A_rod``: the annulus oil joins the pump's flow, so the rod's area is what moves."""
+    return speed_m_s(flow_m3_s, rod_area_m2(bore_m, rod_m))
+
+
 def force_n(pressure_pa: float, area_m2: float) -> float:
     """F = p A, the whole of it."""
     return pressure_pa * area_m2

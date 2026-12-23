@@ -22,7 +22,7 @@ def force_rows(pressures_bar=PRESSURES_BAR, bore_m=C.BORE_M, rod_m=C.ROD_M):
         rows.append({"pressure_bar": p, "area_cm2": 1e4 * a_full,
                      "push_kn": C.force_n(p * 1e5, a_full) / 1000.0,
                      "pull_kn": C.force_n(p * 1e5, a_ann) / 1000.0,
-                     "annulus_cm2": 1e4 * a_ann})
+                     "annulus_cm2": 1e4 * a_ann, "annulus_over_bore": a_ann / a_full})
     return rows
 
 
@@ -30,9 +30,9 @@ def force_markdown(rows) -> str:
     out = ["| pressure | bore area | push | annulus area | pull | annulus over bore |",
            "| ---: | ---: | ---: | ---: | ---: | ---: |"]
     for r in rows:
-        out.append("| %.0f bar | %.2f cm2 | %.2f kN | %.2f cm2 | %.2f kN | %.2f |" % (
+        out.append("| %.0f bar | %.2f cm2 | %.2f kN | %.2f cm2 | %.2f kN | %.3f |" % (
             r["pressure_bar"], r["area_cm2"], r["push_kn"], r["annulus_cm2"], r["pull_kn"],
-            math.sqrt(r["annulus_cm2"] / r["area_cm2"])))
+            r["annulus_over_bore"]))
     return "\n".join(out)
 
 
@@ -49,10 +49,69 @@ def speed_rows(flows_lpm=(2.0, 5.0, 10.0, 20.0), bore_m=C.BORE_M, rod_m=C.ROD_M)
 
 
 def speed_markdown(rows) -> str:
-    out = ["| flow | extend | retract | extend over retract |", "| ---: | ---: | ---: | ---: |"]
+    out = ["| flow | extend | retract | retract over extend |", "| ---: | ---: | ---: | ---: |"]
     for r in rows:
         out.append("| %.0f L/min | %.1f mm/s | %.1f mm/s | %.2f |" % (
             r["flow_lpm"], r["extend_mm_s"], r["retract_mm_s"], r["ratio"]))
+    return "\n".join(out)
+
+
+BACK_PRESSURES_BAR = (0.0, 25.0, 50.0, 100.0)
+
+
+def differential_rows(pressure_bar=100.0, back_bars=BACK_PRESSURES_BAR,
+                      bore_m=C.BORE_M, rod_m=C.ROD_M):
+    """What the rod side's pressure takes off the push, up to the back pressure that stalls it."""
+    p = pressure_bar * 1e5
+    a_full = C.piston_area_m2(bore_m, 0.0)
+    a_ann = C.piston_area_m2(bore_m, rod_m)
+    push = C.force_n(p, a_full)
+    rows = []
+    for back in list(back_bars) + [C.stall_back_pressure_pa(p, bore_m, rod_m) / 1e5]:
+        net = C.differential_force_n(p, back * 1e5, bore_m, rod_m)
+        rows.append({"back_bar": back, "net_extend_kn": net / 1000.0,
+                     "net_retract_kn": (C.force_n(p, a_ann) - C.force_n(back * 1e5, a_full))
+                     / 1000.0,
+                     "share": net / push,
+                     "stall": abs(net) < 1e-9 * max(push, 1.0)})
+    return rows
+
+
+def differential_markdown(rows, pressure_bar=100.0) -> str:
+    out = ["| back pressure on the rod side | net extending force | of the push | retracting force with the same pressure behind it |",
+           "| ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.2f bar | %.2f kN | %.1f%% | %.2f kN |" % (
+            r["back_bar"], r["net_extend_kn"], 100.0 * r["share"], r["net_retract_kn"]))
+    return "\n".join(out)
+
+
+def regeneration_rows(flows_lpm=(2.0, 5.0, 10.0, 20.0), pressure_bar=100.0,
+                      bore_m=C.BORE_M, rod_m=C.ROD_M):
+    """The regenerated circuit: the annulus oil fed back into the bore, so the rod's area moves."""
+    p = pressure_bar * 1e5
+    a_full = C.piston_area_m2(bore_m, 0.0)
+    a_rod = C.rod_area_m2(bore_m, rod_m)
+    rows = []
+    for q in flows_lpm:
+        q_m3 = q / 60000.0
+        plain = C.speed_m_s(q_m3, a_full)
+        regen = C.regeneration_speed_m_s(q_m3, bore_m, rod_m)
+        rows.append({"flow_lpm": q, "extend_mm_s": 1000.0 * plain,
+                     "regen_mm_s": 1000.0 * regen, "speed_ratio": regen / plain,
+                     "regen_kn": C.regeneration_force_n(p, bore_m, rod_m) / 1000.0,
+                     "push_kn": C.force_n(p, a_full) / 1000.0,
+                     "force_share": a_rod / a_full})
+    return rows
+
+
+def regeneration_markdown(rows) -> str:
+    out = ["| flow | extending | regenerating | faster by | force regenerating | force pushing | of the push |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f L/min | %.1f mm/s | %.1f mm/s | %.2f | %.2f kN | %.2f kN | %.1f%% |" % (
+            r["flow_lpm"], r["extend_mm_s"], r["regen_mm_s"], r["speed_ratio"], r["regen_kn"],
+            r["push_kn"], 100.0 * r["force_share"]))
     return "\n".join(out)
 
 
@@ -284,23 +343,13 @@ def replace_block(name, text):
     path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
 
 
-def page(force, speed, stiff, damp, air, leak, hose, line):
+def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line):
     DOCS.mkdir(exist_ok=True)
     css = ("body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;"
            "line-height:1.5;color:#16181d}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}"
            "table{border-collapse:collapse;width:100%;font-size:.9rem;margin:1rem 0}"
            "th,td{border-bottom:1px solid #e3e5ea;padding:.35rem .5rem;text-align:right}"
            "th:first-child,td:first-child{text-align:left}")
-    html = ["<!doctype html><meta charset='utf-8'><title>Hydrolab</title><style>%s</style>" % css,
-            "<h1>Hydrolab</h1>",
-            "<p>A cylinder and the valve that feeds it: what it pushes, how fast, how stiff the oil "
-            "and the hose make it, and what the valve's own opening does to the damping.</p>",
-            "<h2>Force and speed</h2>", force_markdown(force).replace("|", "|"),
-            "<h2>The oil's spring</h2>", stiffness_markdown(stiff),
-            "<h2>The valve is the damper</h2>", damping_markdown(damp)]
-    for k, block in (("force", force_markdown(force)), ("speed", speed_markdown(speed)),
-                     ("stiff", stiffness_markdown(stiff)), ("damp", damping_markdown(damp))):
-        pass
     # tables as html
     def to_html(md):
         rows = [l for l in md.strip().splitlines() if l.strip()]
@@ -321,6 +370,8 @@ def page(force, speed, stiff, damp, air, leak, hose, line):
             "and the hose make it, and what the valve's opening does to the damping.</p>",
             "<h2>Force</h2>", to_html(force_markdown(force)),
             "<h2>Speed</h2>", to_html(speed_markdown(speed)),
+            "<h2>The other side of the piston</h2>", to_html(differential_markdown(diff)),
+            to_html(regeneration_markdown(regen)),
             "<h2>The oil's own spring</h2>", to_html(stiffness_markdown(stiff)),
             "<h2>The valve is the damper</h2>", to_html(damping_markdown(damp)),
             "<h2>Air in the oil</h2>", to_html(air_markdown(air)),
@@ -339,6 +390,9 @@ def main():
     damp = damping_rows()
     replace_block("force", force_markdown(force))
     replace_block("speed", speed_markdown(speed))
+    diff = differential_rows()
+    regen = regeneration_rows()
+    replace_block("differential", differential_markdown(diff) + "\n\n" + regeneration_markdown(regen))
     replace_block("stiffness", stiffness_markdown(stiff))
     replace_block("damping", damping_markdown(damp))
     air = air_rows()
@@ -351,8 +405,9 @@ def main():
     replace_block("hose_line", hose_line_markdown(line))
     (RES / "bench.json").write_text(json.dumps(
         {"force": force, "speed": speed, "stiffness": stiff, "damping": damp,
-         "air": air, "leak": leak, "hose": hose}, indent=1))
-    page(force, speed, stiff, damp, air, leak, hose, line)
+         "air": air, "leak": leak, "hose": hose, "differential": diff,
+         "regeneration": regen}, indent=1))
+    page(force, speed, diff, regen, stiff, damp, air, leak, hose, line)
     print(force_markdown(force)); print(); print(speed_markdown(speed)); print()
     print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp)); print()
     print(air_markdown(air)); print(); print(leak_markdown(leak)); print()

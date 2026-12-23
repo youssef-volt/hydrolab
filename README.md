@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 66 checks
+python3 tests/test_hydrolab.py         # 75 checks
 ```
 
 ## Force
@@ -22,15 +22,17 @@ python3 -c "import bench; print(bench.force_markdown(bench.force_rows()))"
 <!-- force:start -->
 | pressure | bore area | push | annulus area | pull | annulus over bore |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 25 bar | 19.63 cm2 | 4.91 kN | 12.57 cm2 | 3.14 kN | 0.80 |
-| 50 bar | 19.63 cm2 | 9.82 kN | 12.57 cm2 | 6.28 kN | 0.80 |
-| 100 bar | 19.63 cm2 | 19.63 kN | 12.57 cm2 | 12.57 kN | 0.80 |
-| 160 bar | 19.63 cm2 | 31.42 kN | 12.57 cm2 | 20.11 kN | 0.80 |
+| 25 bar | 19.63 cm2 | 4.91 kN | 12.57 cm2 | 3.14 kN | 0.640 |
+| 50 bar | 19.63 cm2 | 9.82 kN | 12.57 cm2 | 6.28 kN | 0.640 |
+| 100 bar | 19.63 cm2 | 19.63 kN | 12.57 cm2 | 12.57 kN | 0.640 |
+| 160 bar | 19.63 cm2 | 31.42 kN | 12.57 cm2 | 20.11 kN | 0.640 |
 <!-- force:end -->
 ```
 
 At 160 bar the 50 mm bore pushes 31.4 kN and pulls 20.1 kN - the rod costs 36% of the force in that
-direction, which is the trade a single-rod cylinder makes and a through-rod one does not.
+direction, which is the trade a single-rod cylinder makes and a through-rod one does not. The last
+column is the area ratio the force and the speed both follow: 12.57/19.63 = 0.64, so the pull is 64% of
+the push and the retract 1.56 times as fast.
 
 ## Speed
 
@@ -41,7 +43,7 @@ python3 -c "import bench; print(bench.speed_markdown(bench.speed_rows()))"
 ```
 ```
 <!-- speed:start -->
-| flow | extend | retract | extend over retract |
+| flow | extend | retract | retract over extend |
 | ---: | ---: | ---: | ---: |
 | 2 L/min | 17.0 mm/s | 26.5 mm/s | 1.56 |
 | 5 L/min | 42.4 mm/s | 66.3 mm/s | 1.56 |
@@ -49,6 +51,47 @@ python3 -c "import bench; print(bench.speed_markdown(bench.speed_rows()))"
 | 20 L/min | 169.8 mm/s | 265.3 mm/s | 1.56 |
 <!-- speed:end -->
 ```
+
+## The other side of the piston
+
+The tables above put the rod side to tank. A cylinder pushing through a valve or a restrictor does not
+have that: the rod side carries back pressure, and it is subtracted from the larger area. `p1 A1 - p2 A2`
+is the whole of the static force, and the back pressure that brings it to nothing is the area ratio -
+`p1 A1 / A2`, 156 bar on a 100 bar supply here. That is the number that lets a cylinder hold a load with
+the pump running and a meter-out control on the rod side, and it is the same 1.56 the speed table gives
+from the other side.
+
+```bash
+python3 -c "import bench; print(bench.differential_markdown(bench.differential_rows())); print(); print(bench.regeneration_markdown(bench.regeneration_rows()))"
+```
+```
+<!-- differential:start -->
+| back pressure on the rod side | net extending force | of the push | retracting force with the same pressure behind it |
+| ---: | ---: | ---: | ---: |
+| 0.00 bar | 19.63 kN | 100.0% | 12.57 kN |
+| 25.00 bar | 16.49 kN | 84.0% | 7.66 kN |
+| 50.00 bar | 13.35 kN | 68.0% | 2.75 kN |
+| 100.00 bar | 7.07 kN | 36.0% | -7.07 kN |
+| 156.25 bar | 0.00 kN | 0.0% | -18.11 kN |
+
+| flow | extending | regenerating | faster by | force regenerating | force pushing | of the push |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 L/min | 17.0 mm/s | 47.2 mm/s | 2.78 | 7.07 kN | 19.63 kN | 36.0% |
+| 5 L/min | 42.4 mm/s | 117.9 mm/s | 2.78 | 7.07 kN | 19.63 kN | 36.0% |
+| 10 L/min | 84.9 mm/s | 235.8 mm/s | 2.78 | 7.07 kN | 19.63 kN | 36.0% |
+| 20 L/min | 169.8 mm/s | 471.6 mm/s | 2.78 | 7.07 kN | 19.63 kN | 36.0% |
+<!-- differential:end -->
+```
+
+Regeneration is the same equation with both sides on the supply. The annulus oil goes back into the bore
+instead of to tank, so the volume that has to be filled per millimetre of travel is the rod's own area,
+and the cylinder extends at `Q / A_rod` - 2.78 times faster than the plain circuit, on 36% of the force.
+That is the trade a press makes on its approach: fast and weak until it touches the work, then switched
+to the full area.
+
+What is not in it: the pressure drop through the valve and the line, which a real regenerated circuit
+has on both paths and which decides how equal the two side pressures actually are, and the spool that
+does the switching.
 
 ## The oil's own spring
 
@@ -290,7 +333,12 @@ long enough for its oil to weigh something.
   not modelled is air that comes out of solution at a different rate than it goes back in, and a bulk
   modulus that falls with pressure in the oil itself rather than only through the gas.
 - **One volume, one pressure.** The two sides of the piston are separate volumes at different
-  pressures and this treats one of them. No differential cylinder and no regeneration. The hose's
+  pressures. The static force has both of them in now (`differential_force_n`,
+  `stall_back_pressure_pa`, the section above): a 50 mm bore on a 30 mm rod loses its whole capacity at
+  1.56 times its supply pressure on the rod side, and a regenerated circuit runs at `Q / A_rod`, 2.78
+  times the plain extending speed on 36% of the force (`regeneration_force_n`). What is still one
+  volume at one pressure is the dynamics: the stiffness, the frequency and the damping ratio are the
+  bore side's alone, so a regenerated or a back-pressured cylinder has no two-volume model here. The hose's
   capacitance is in now (`hose_compliance_m3_pa`, the section above): a metre of braided hose is
   3.2% of the oil's compliance and costs 1.4% of the frequency, while an unbraided one is 96 times
   the oil's and takes the axis from 69.6 Hz to 7.1 - but it enters as a lumped capacitance, so a

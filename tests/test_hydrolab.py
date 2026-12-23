@@ -191,6 +191,40 @@ check("the README quotes the hose-line table, row for row",
                                   "README.md")).read()
           for ln in bench.hose_line_markdown(_line).splitlines() if ln.startswith("|")))
 
+# the two ratio columns say what they are: the area ratio the force follows, and which way round
+# the speed ratio is
+check("the force table's annulus-over-bore is the area ratio, not the diameter one",
+      all(abs(r["annulus_over_bore"]
+              - C.piston_area_m2(C.BORE_M, C.ROD_M) / C.piston_area_m2(C.BORE_M, 0.0)) < 1e-12
+          for r in bench.force_rows()))
+check("the speed table's ratio is retract over extend, which is what the number is",
+      all(abs(r["ratio"] - r["retract_mm_s"] / r["extend_mm_s"]) < 1e-12
+          for r in bench.speed_rows()))
+
+# the other side of the piston: back pressure, the stall it causes, and regeneration
+_diff = bench.differential_rows()
+check("with the rod side at tank the net force is the push the Force table prints",
+      abs(_diff[0]["net_extend_kn"] - bench.force_rows()[2]["push_kn"]) < 1e-12,
+      (_diff[0]["net_extend_kn"], bench.force_rows()[2]["push_kn"]))
+check("the back pressure that stalls the cylinder leaves nothing of the force",
+      abs(_diff[-1]["net_extend_kn"]) < 1e-12, _diff[-1]["net_extend_kn"])
+check("the stalling back pressure is the area ratio times the supply",
+      abs(C.stall_back_pressure_pa(100e5)
+          - 100e5 * C.piston_area_m2(C.BORE_M, 0.0) / C.piston_area_m2(C.BORE_M, C.ROD_M)) < 1e-6)
+check("regeneration is the same equation with both sides on the supply",
+      abs(C.regeneration_force_n(100e5)
+          - C.differential_force_n(100e5, 100e5)) < 1e-9)
+_regen = bench.regeneration_rows()
+check("the regenerated speed is the plain one times the bore over the rod",
+      all(abs(r["speed_ratio"] - C.piston_area_m2(C.BORE_M, 0.0) / C.rod_area_m2(C.BORE_M, C.ROD_M))
+          < 1e-12 for r in _regen))
+check("the regenerated force is the push times the rod over the bore, so the trade is the same ratio",
+      all(abs(r["force_share"] - 1.0 / r["speed_ratio"]) < 1e-12 for r in _regen))
+check("the README quotes the differential and regeneration tables",
+      all(line in readme
+          for line in (bench.differential_markdown(_diff) + "\n\n"
+                       + bench.regeneration_markdown(_regen)).splitlines() if line.startswith("|")))
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 
