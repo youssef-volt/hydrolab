@@ -136,6 +136,58 @@ def stiffness_markdown(rows) -> str:
     return "\n".join(out)
 
 
+
+#: masses hung on a vertical axis, kg, over the published 50 kg load: the weight sets the pressure the
+#: oil's spring is linearised about, so the sweep is what says whether gravity matters and through what
+#: it matters. Supplied, and the row a real axis sits on is the reader's
+HANGING_MASSES = (0.0, 100.0, 250.0, 500.0)
+#: entrained air by volume. It is the only route from the load to the spring: a bulk modulus that does
+#: not fall with pressure makes the stiffness independent of the pressure, and then the weight changes
+#: only the mass the spring carries
+HANGING_AIR_FRACTIONS = (0.0, 0.01)
+
+
+def hanging_load_rows(masses=HANGING_MASSES, air_fractions=HANGING_AIR_FRACTIONS,
+                      base_mass_kg: float = 50.0, bore_m=C.BORE_M, rod_m=C.ROD_M,
+                      stroke_m=C.STROKE_M, dead_m=0.010):
+    """A vertical axis, where the load's own weight sets the pressure the stiffness is about.
+
+    The Limits say the load is a mass on a spring with "no gravity". A hanging load is not only a
+    force: it pressurises the oil it stands on, and the oil's bulk modulus falls with pressure through
+    whatever gas is entrained in it, so the spring the mass sits on depends on the mass. This sweeps
+    the hanging load at two air contents, and the no-air column is the control - there the spring must
+    not move at all, because nothing about it is pressure-dependent, and the frequency then falls only
+    because the mass rose.
+
+    The pressure used is the one the weight makes on the bore side, ``(M + m) g / A``, which is what a
+    vertical axis holding still has in the trapped volume.
+    """
+    a = C.piston_area_m2(bore_m, 0.0)
+    v = C.trapped_volume_m3(a, stroke_m, dead_m)
+    rows = []
+    for extra in masses:
+        mass = base_mass_kg + extra
+        pressure = mass * 9.80665 / a
+        for air in air_fractions:
+            beta = C.effective_bulk_modulus_pa(pressure, air)
+            k = C.hydraulic_stiffness_n_per_m(a, v, beta)
+            rows.append({"extra_kg": extra, "mass_kg": mass, "pressure_bar": pressure / 1e5,
+                         "air_fraction": air, "beta_gpa": beta / 1e9,
+                         "stiffness_mn_m": k / 1e6, "hz": C.natural_hz(k, mass)})
+    return rows
+
+
+def hanging_load_markdown(rows) -> str:
+    out = ["| load hung on the rod | mass the spring carries | pressure it stands on | entrained air"
+           " | effective bulk modulus | the oil's spring | frequency |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f kg | %.0f kg | %.1f bar | %.0f%% | %.2f GPa | %.2f MN/m | %.1f Hz |" % (
+            r["extra_kg"], r["mass_kg"], r["pressure_bar"], 100.0 * r["air_fraction"],
+            r["beta_gpa"], r["stiffness_mn_m"], r["hz"]))
+    return "\n".join(out)
+
+
 def two_volume_rows(positions=(0.0, 0.25, 0.5, 0.75, 1.0), mass_kg=50.0, bore_m=C.BORE_M,
                     rod_m=C.ROD_M, stroke_m=C.STROKE_M, dead_m=0.010):
     """The axis's frequency along the stroke, with both sides of the piston trapped.

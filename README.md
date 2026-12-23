@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 83 checks
+python3 tests/test_hydrolab.py         # 88 checks
 ```
 
 ## Force
@@ -243,6 +243,42 @@ change with the air, so a softer oil makes the same valve a relatively stronger 
 at a 2 mm spool. So air in the oil does not simply soften the axis, it changes where it sits between
 underdamped and locked, and it does it without touching the valve.
 
+## A hanging load, which is a force and also a pressure
+
+The Limits say the load is a mass on a spring with "no gravity". A hanging load is not only a force:
+it pressurises the oil it stands on, and the oil's bulk modulus falls with pressure through whatever
+gas is entrained in it, so the spring the mass sits on depends on the mass. `hanging_load_rows` sweeps
+it at two air contents, and the no-air column is the control - nothing about that spring is
+pressure-dependent, so it must not move at all.
+
+```bash
+python3 -c "import bench; print(bench.hanging_load_markdown(bench.hanging_load_rows()))"
+```
+```
+| load hung on the rod | mass the spring carries | pressure it stands on | entrained air | effective bulk modulus | the oil's spring | frequency |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 kg | 50 kg | 2.5 bar | 0% | 1.60 GPa | 14.96 MN/m | 87.1 Hz |
+| 0 kg | 50 kg | 2.5 bar | 1% | 0.02 GPa | 0.23 MN/m | 10.8 Hz |
+| 100 kg | 150 kg | 7.5 bar | 0% | 1.60 GPa | 14.96 MN/m | 50.3 Hz |
+| 100 kg | 150 kg | 7.5 bar | 1% | 0.07 GPa | 0.67 MN/m | 10.6 Hz |
+| 250 kg | 300 kg | 15.0 bar | 0% | 1.60 GPa | 14.96 MN/m | 35.5 Hz |
+| 250 kg | 300 kg | 15.0 bar | 1% | 0.14 GPa | 1.28 MN/m | 10.4 Hz |
+| 500 kg | 550 kg | 27.5 bar | 0% | 1.60 GPa | 14.96 MN/m | 26.2 Hz |
+| 500 kg | 550 kg | 27.5 bar | 1% | 0.23 GPa | 2.19 MN/m | 10.0 Hz |
+```
+
+Two things are worth reading. With no air the spring is 14.96 MN/m at every load and the frequency
+falls from 87.1 to 26.2 Hz only because the mass rose - that is `1 / sqrt(m)` and nothing else, which
+is the control saying the sweep measures what it claims to. With one per cent of air the spring itself
+moves, from 0.23 to 2.19 MN/m, a factor of 9.5 as the weight pressurises the gas - and the frequency
+barely moves, 10.8 to 10.0 Hz across a ten-fold load, because the stiffening nearly cancels the extra
+mass. So an axis with air in its oil has a frequency that says almost nothing about what it is
+holding, and an axis with clean oil has one that says everything about it.
+
+What this does not do: the pressure is the static one the weight makes, so this is the linearisation
+point and not a simulation, and the gas is taken as in equilibrium with the oil. Air that comes out of
+solution slowly is still absent, and so is a load that is accelerating.
+
 ## The seal's clearance, which leaks but does not damp
 
 The Limits said there was no leakage past the piston seal. A seal is a ring with a radial clearance
@@ -415,8 +451,14 @@ long enough for its oil to weigh something.
   measured.
 - **The valve is a linearised orifice.** `Q = Cd w x sqrt(2 dp / rho)` and its slope at an operating
   point; no spool dynamics, no lap, no dead band, no flow forces, and no pressure override.
-- **The load is a mass on a spring.** No friction, no gravity, no structural compliance, and no
-  external force. The frequency is the oil's and the mass's, and nothing else.
+- **The load is a mass on a spring.** No friction, no structural compliance, and no external force,
+  and gravity enters only as a static pressure: `hanging_load_rows`, the section above, sweeps a
+  hanging load and finds that the weight reaches the spring through the gas and nowhere else. With no
+  entrained air the spring is 14.96 MN/m at every load and the frequency falls from 87.1 to 26.2 Hz on
+  mass alone; with one per cent of air the spring itself moves 0.23 to 2.19 MN/m and the frequency
+  barely moves at all, 10.8 to 10.0 Hz, so a frequency is a poor statement about the load on an axis
+  whose oil has gas in it. What is still absent is a load that accelerates, and air that comes out of
+  solution at a different rate than it goes back in.
 - **Steady state and small signal.** Force, speed and stiffness are algebraic; the damping ratio is a
   linearisation about one opening and one pressure, not a simulation.
 

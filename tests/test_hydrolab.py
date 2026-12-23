@@ -259,6 +259,27 @@ check("the README quotes the two-volume table and the paragraph that reads it",
 check("and the Limits names the side the single-volume numbers are, which it used to get wrong",
       "are the annulus at the whole stroke's worth of" in readme)
 
+# --- a hanging load, which reaches the spring only through the gas ---------------------------------
+_hang = bench.hanging_load_rows()
+_no_air = [r for r in _hang if r["air_fraction"] == 0.0]
+_air = [r for r in _hang if r["air_fraction"] > 0.0]
+check("with no air the oil's spring does not move with the load at all",
+      max(r["stiffness_mn_m"] for r in _no_air) - min(r["stiffness_mn_m"] for r in _no_air) < 1e-12,
+      [r["stiffness_mn_m"] for r in _no_air])
+check("and the frequency then falls as the mass rises, which is 1/sqrt(m) and nothing else",
+      all(a["hz"] > b["hz"] for a, b in zip(_no_air, _no_air[1:])),
+      [r["hz"] for r in _no_air])
+check("with air the spring stiffens as the weight pressurises it",
+      all(a["stiffness_mn_m"] < b["stiffness_mn_m"] for a, b in zip(_air, _air[1:])),
+      [r["stiffness_mn_m"] for r in _air])
+check("so the frequency barely moves, which is the finding and not the control",
+      _air[-1]["hz"] / _air[0]["hz"] > 0.9,
+      (_air[0]["hz"], _air[-1]["hz"]))
+check("the README quotes the hanging-load table, row for row",
+      all(line in readme for line in bench.hanging_load_markdown(_hang).splitlines()
+          if line.startswith("|")),
+      bench.hanging_load_markdown(_hang).splitlines()[2:3])
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 
