@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 88 checks
+python3 tests/test_hydrolab.py         # 93 checks
 ```
 
 ## Force
@@ -203,6 +203,46 @@ intuition. The damping *falls* as the valve opens: a wide-open valve lets the lo
 barely rising in pressure, and a nearly closed one locks it. And the damping *falls* as the pressure
 rises, because an orifice's slope goes as `Q / 2p` - a valve is a stiffer damper at low pressure than
 at high, which no viscous dashpot does.
+
+## The spool's lap, which is a dead band before it is anything else
+
+The Limits say the valve is a linearised orifice with "no spool dynamics, no lap, no dead band". A lap
+is the cheapest of those to add and the one a reader can act on, because it is a machining tolerance: a
+closed-centre spool's lands overlap the ports by a few per cent of travel, so the ports stay shut
+through a band either side of centre and the gain there is not small but zero. The spool travel is
+supplied - 5 mm each way from centre - and the lap is swept as a fraction of it, from an open-centre
+valve with none to a closed-centre one with 10%, which is at the coarse end of what a load-holding
+spool is made with.
+
+<!-- lap:start -->
+| lap, per cent of travel | dead band each side | travel for a 20 L/min demand | of which the lap | gain at centre | flow at half travel | the same with no lap |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0% | 0.000 mm | 0.876 mm | 0% | 0.38 | 57.1 L/min | 57.1 L/min |
+| 1% | 0.050 mm | 0.926 mm | 5% | 0.00 | 55.9 L/min | 57.1 L/min |
+| 2% | 0.100 mm | 0.976 mm | 10% | 0.00 | 54.8 L/min | 57.1 L/min |
+| 5% | 0.250 mm | 1.126 mm | 22% | 0.00 | 51.4 L/min | 57.1 L/min |
+| 10% | 0.500 mm | 1.376 mm | 36% | 0.00 | 45.6 L/min | 57.1 L/min |
+
+The zero-lap row is the control: it has no dead band, its gain at centre is the linearised
+slope 0.3804 m2/s, and its flow at half travel is the orifice's own. A 10% lap - 0.50 mm
+each side of centre on a 5 mm spool - shuts the port through that band, so the gain there is
+exactly zero and a 20 L/min demand takes 1.38 mm of travel of which the lap is 36%. At half
+travel the same valve passes 45.6 L/min against the open valve's 57.1 - the lap is a fixed
+offset on the opening, so it costs that share of the flow at every travel, not only at the
+ends. What it adds to that is the first 0.5 mm of every move, and it hands it to a
+controller as a dead zone with no gain in it, which is what an integrator winds up across
+and what a positioning loop limit-cycles around.
+<!-- lap:end -->
+
+The zero-lap row is the control: no dead band, the linearised gain at centre, and the orifice's own
+flow at half travel. Everything the lap does follows from the port being shut rather than narrow. It
+adds its width to the travel a given flow needs, so a 20 L/min demand on a 10% lap spends 36% of its
+travel opening the port and the rest passing oil; it costs the same share of the flow at every travel,
+because it is a fixed offset on the opening rather than a scale on it; and it hands the controller a
+dead zone with no gain in it, which is what an integrator winds up across and what a positioning loop
+limit-cycles around. What it does not change is the slope once the port is open, which is why the
+damping numbers in the section above survive it - a valve's damper is its open-port slope, and a lap
+is a question about where the port starts, not how steep it is.
 
 ## Air in the oil, which is worth more than the oil
 
@@ -450,7 +490,12 @@ long enough for its oil to weigh something.
   but a real lip seal's leakage is not a plain annulus, and the clearance is supplied, not
   measured.
 - **The valve is a linearised orifice.** `Q = Cd w x sqrt(2 dp / rho)` and its slope at an operating
-  point; no spool dynamics, no lap, no dead band, no flow forces, and no pressure override.
+  point; no spool dynamics, no flow forces, and no pressure override. The lap is in now
+  (`lap_rows`, the section above): a closed-centre spool's overlap shuts the port through a band either
+  side of centre, where the gain is exactly zero, so a 10% lap on a 5 mm spool costs the first 0.5 mm of
+  every move and 36% of the travel a 20 L/min demand needs. The spool travel and the lap are supplied
+  rather than measured, and what is still absent is the spool's own dynamics - the lap is a static
+  dead band, not the lag a real spool has on its way through one.
 - **The load is a mass on a spring.** No friction, no structural compliance, and no external force,
   and gravity enters only as a static pressure: `hanging_load_rows`, the section above, sweeps a
   hanging load and finds that the weight reaches the spring through the gas and nowhere else. With no

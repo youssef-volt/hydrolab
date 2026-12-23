@@ -403,3 +403,83 @@ def two_volume_stiffness_n_per_m(x_m: float, beta_pa: float = BETA_PA, bore_m: f
     if not rod_side_open:
         k += beta_pa * a_r ** 2 / (a_r * (stroke_m - x_m + dead_m))
     return k
+
+
+#: spool laps the section walks, as a fraction of the spool's own travel. An open-centre valve has
+#: none; a closed-centre one has a few per cent of overlap on each land so that the ports are shut at
+#: centre, which is what a load-holding circuit wants and what a positioning loop pays for.
+LAP_FRACTIONS = (0.0, 0.01, 0.02, 0.05, 0.10)
+
+#: the spool's usable travel each way from centre, m - supplied, not measured
+SPOOL_TRAVEL_M = 0.005
+
+
+def lap_rows(laps=LAP_FRACTIONS, travel_m: float = SPOOL_TRAVEL_M, width_m: float = 0.004,
+             cd: float = 0.62, dp_pa: float = 100e5, rho: float = RHO_KG_M3,
+             demand_lpm: float = 20.0) -> list:
+    """What an overlapped spool costs: the travel that moves nothing, and the gain inside it.
+
+    The Limits say the valve is a linearised orifice with "no spool dynamics, no lap, no dead band".
+    A lap is the cheapest of those to add and the one a reader can act on, because it is a machining
+    tolerance: a closed-centre spool's lands overlap the ports by a few per cent of travel, so the
+    ports stay shut through a band either side of centre, the gain there is zero rather than the
+    linearised slope, and a controller with an integrator winds up across it.
+
+    The lap enters twice. It adds its own width to the travel needed for a given flow, and inside the
+    band the flow is exactly zero - not small, zero - because the port is not open. What it does not
+    do is change the slope once the port is open, which is why the zero-lap row is the control: it has
+    to reproduce ``valve_flow_m3_s`` and the linearised gain to the last bit.
+    """
+    demand = demand_lpm / 60000.0
+    per_m = cd * width_m * math.sqrt(2.0 * dp_pa / rho)  # m3/s per m of uncovered port
+    rows = []
+    for lap in laps:
+        lap_m = lap * travel_m
+        travel_needed = lap_m + demand / per_m
+        rows.append({
+            "lap_frac": lap,
+            "lap_mm": 1000.0 * lap_m,
+            "dead_band_mm": 1000.0 * lap_m,
+            "dead_band_pct": 100.0 * lap,
+            "travel_for_demand_mm": 1000.0 * travel_needed,
+            "travel_lost_pct": 100.0 * lap_m / travel_needed if travel_needed > 0.0 else 0.0,
+            "gain_at_centre": per_m if lap == 0.0 else 0.0,
+            "gain_open": per_m,
+            "flow_at_half_travel_lpm": 60000.0 * valve_flow_m3_s(
+                max(0.0, 0.5 * travel_m - lap_m), dp_pa, width_m, cd, rho),
+            "flow_no_lap_lpm": 60000.0 * valve_flow_m3_s(0.5 * travel_m, dp_pa, width_m, cd, rho),
+        })
+    return rows
+
+
+def lap_table(rows) -> str:
+    """The table on its own, for the page."""
+    return "\n".join([ln for ln in lap_markdown(rows).splitlines() if ln.startswith("|")])
+
+
+def lap_markdown(rows) -> str:
+    import textwrap
+    out = ["| lap, per cent of travel | dead band each side | travel for a 20 L/min demand | of which the lap | gain at centre | flow at half travel | the same with no lap |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f%% | %.3f mm | %.3f mm | %.0f%% | %.2f | %.1f L/min | %.1f L/min |" % (
+            100.0 * r["lap_frac"], r["dead_band_mm"], r["travel_for_demand_mm"],
+            r["travel_lost_pct"], r["gain_at_centre"], r["flow_at_half_travel_lpm"],
+            r["flow_no_lap_lpm"]))
+    out.append("")
+    last = rows[-1]
+    out.append(textwrap.fill(
+        "The zero-lap row is the control: it has no dead band, its gain at centre is the linearised "
+        "slope %.4f m2/s, and its flow at half travel is the orifice's own. A %0.f%% lap - %.2f mm each side of "
+        "centre on a %.0f mm spool - shuts the port through that band, so the gain there is exactly "
+        "zero and a 20 L/min demand takes %.2f mm of travel of which the lap is %.0f%%. At half travel "
+        "the same valve passes %.1f L/min against the open valve's %.1f - the lap is a fixed offset on "
+        "the opening, so it costs that share of the flow at every travel, not only at the ends. What "
+        "it adds to that is the first %.1f mm of every move, and it hands it to a controller as a dead "
+        "zone with no gain in it, which is what an integrator winds up across and what a positioning "
+        "loop limit-cycles around." % (
+            rows[0]["gain_open"], 100.0 * last["lap_frac"], last["dead_band_mm"], 1000.0 * SPOOL_TRAVEL_M,
+            last["travel_for_demand_mm"], last["travel_lost_pct"],
+            last["flow_at_half_travel_lpm"], last["flow_no_lap_lpm"], last["dead_band_mm"]),
+        width=92))
+    return "\n".join(out)

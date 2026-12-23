@@ -280,6 +280,23 @@ check("the README quotes the hanging-load table, row for row",
           if line.startswith("|")),
       bench.hanging_load_markdown(_hang).splitlines()[2:3])
 
+lap = C.lap_rows()
+check("the zero-lap row is the valve the rest of the file already had",
+      abs(lap[0]["gain_open"] - C.valve_gain_m2_s(0.001, 100e5)) < 1e-12
+      and abs(lap[0]["flow_at_half_travel_lpm"]
+              - 60000.0 * C.valve_flow_m3_s(0.5 * C.SPOOL_TRAVEL_M, 100e5)) < 1e-12
+      and lap[0]["dead_band_mm"] == 0.0)
+check("a lap shuts the port through its own width and the gain there is zero",
+      all(r["dead_band_mm"] == r["lap_mm"] and r["gain_at_centre"] == 0.0 for r in lap[1:]))
+check("the travel a demand needs is the lap plus the open-port travel",
+      all(abs(r["travel_for_demand_mm"] - (r["lap_mm"] + 1000.0 * (20.0 / 60000.0) / r["gain_open"])) < 1e-9
+          for r in lap))
+check("the lap costs the same share of the flow at half travel as of the opening",
+      abs(lap[-1]["flow_at_half_travel_lpm"] / lap[0]["flow_no_lap_lpm"]
+          - (0.5 * C.SPOOL_TRAVEL_M - lap[-1]["lap_mm"] / 1000.0) / (0.5 * C.SPOOL_TRAVEL_M)) < 1e-9)
+check("the README quotes the lap table the code prints",
+      all(ln in readme for ln in C.lap_table(lap).splitlines()))
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 

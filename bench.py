@@ -469,7 +469,7 @@ def replace_block(name, text):
     path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
 
 
-def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two):
+def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap):
     DOCS.mkdir(exist_ok=True)
     css = ("body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;"
            "line-height:1.5;color:#16181d}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}"
@@ -505,7 +505,9 @@ def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two):
             "<h2>The seal's clearance</h2>", to_html(leak_markdown(leak)),
             "<h2>The hose between the valve and the cylinder</h2>", to_html(hose_markdown(hose)),
             "<h2>The hose as a line, which is not only a quarter-wave question</h2>",
-            to_html(hose_line_table(line))]
+            to_html(hose_line_table(line)),
+            "<h2>The spool's lap, which is a dead band before it is anything else</h2>",
+            to_html(C.lap_table(lap))]
     (DOCS / "index.html").write_text("\n".join(html) + "\n")
 
 
@@ -532,15 +534,17 @@ def main():
     replace_block("hose", hose_markdown(hose))
     line = hose_line_rows()
     replace_block("hose_line", hose_line_markdown(line))
+    lap = C.lap_rows()
+    replace_block("lap", C.lap_markdown(lap))
     (RES / "bench.json").write_text(json.dumps(
         {"force": force, "speed": speed, "stiffness": stiff, "two_volume": two, "damping": damp,
          "air": air, "leak": leak, "hose": hose, "differential": diff,
-         "regeneration": regen}, indent=1))
-    page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two)
+         "regeneration": regen, "lap": lap}, indent=1))
+    page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap)
     print(force_markdown(force)); print(); print(speed_markdown(speed)); print()
     print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp)); print()
     print(air_markdown(air)); print(); print(leak_markdown(leak)); print()
-    print(hose_markdown(hose))
+    print(hose_markdown(hose)); print(); print(C.lap_markdown(lap))
 
 
 if __name__ == "__main__":
