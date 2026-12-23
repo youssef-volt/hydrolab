@@ -376,3 +376,30 @@ def line_quarter_wave_hz(length_m: float, beta_pa: float = BETA_PA,
     if beta_pa <= 0.0 or rho <= 0.0:
         raise ValueError("a modulus and a density are positive")
     return math.sqrt(beta_pa / rho) / (4.0 * length_m)
+
+
+def two_volume_stiffness_n_per_m(x_m: float, beta_pa: float = BETA_PA, bore_m: float = BORE_M,
+                                 rod_m: float = ROD_M, stroke_m: float = STROKE_M,
+                                 dead_m: float = 0.010, rod_side_open: bool = False) -> float:
+    """The axis's spring with both sides of the piston trapped, at this position.
+
+    A differential cylinder has oil on both faces, and moving the piston squeezes one volume and
+    stretches the other. Both resist the same displacement, so the springs are in parallel:
+
+        k = beta A_b^2 / V_b + beta A_r^2 / V_r
+
+    and because each volume is the area times a length, each term collapses to ``beta A / length`` -
+    the stiffness of a side is set by its area and by how much oil is left in it, not by the square of
+    the area. That is why the axis is position-dependent: at one end of the stroke the volume behind
+    the piston is the dead volume alone and that side is very stiff, at the other end the annulus is,
+    and in the middle neither is. ``rod_side_open`` ports the annulus to tank, which is the control: it
+    leaves ``beta A_b^2 / V_b`` alone and every other number here is the one-volume model's.
+    """
+    if not 0.0 <= x_m <= stroke_m:
+        raise ValueError("the piston is inside the stroke")
+    a_b = piston_area_m2(bore_m, 0.0)
+    a_r = piston_area_m2(bore_m, rod_m)
+    k = beta_pa * a_b ** 2 / (a_b * (x_m + dead_m))
+    if not rod_side_open:
+        k += beta_pa * a_r ** 2 / (a_r * (stroke_m - x_m + dead_m))
+    return k

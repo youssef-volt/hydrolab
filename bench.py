@@ -136,6 +136,72 @@ def stiffness_markdown(rows) -> str:
     return "\n".join(out)
 
 
+def two_volume_rows(positions=(0.0, 0.25, 0.5, 0.75, 1.0), mass_kg=50.0, bore_m=C.BORE_M,
+                    rod_m=C.ROD_M, stroke_m=C.STROKE_M, dead_m=0.010):
+    """The axis's frequency along the stroke, with both sides of the piston trapped.
+
+    The Limits say the dynamics are one volume at one pressure, and the table above is that volume:
+    the annulus, at the whole stroke's worth of oil, at every position. Both faces of a differential
+    cylinder have oil on them and both resist the same displacement, so the springs are in parallel and
+    each is ``beta A / length`` - which makes the axis position-dependent, and stiffest at whichever end
+    has the smaller volume behind it. The last two columns are the control: the annulus ported to tank,
+    which is the one-volume model with the bore's area, and the two should agree at the ends where the
+    bore dominates and part company in the middle where it does not.
+    """
+    a_b = C.piston_area_m2(bore_m, 0.0)
+    a_r = C.piston_area_m2(bore_m, rod_m)
+    rows = []
+    for frac in positions:
+        x = frac * stroke_m
+        k2 = C.two_volume_stiffness_n_per_m(x, bore_m=bore_m, rod_m=rod_m, stroke_m=stroke_m,
+                                            dead_m=dead_m)
+        k1 = C.two_volume_stiffness_n_per_m(x, bore_m=bore_m, rod_m=rod_m, stroke_m=stroke_m,
+                                            dead_m=dead_m, rod_side_open=True)
+        rows.append({"position_mm": 1000.0 * x,
+                     "v_bore_cm3": 1e6 * a_b * (x + dead_m),
+                     "v_rod_cm3": 1e6 * a_r * (stroke_m - x + dead_m),
+                     "k_two_mn_m": k2 / 1e6, "hz_two": C.natural_hz(k2, mass_kg),
+                     "k_bore_mn_m": k1 / 1e6, "hz_bore": C.natural_hz(k1, mass_kg)})
+    return rows
+
+
+def two_volume_table(rows) -> str:
+    """The table on its own: a page that renders it as html cannot take a paragraph in the same string."""
+    out = ["| piston at | bore-side oil | annulus oil | the axis, both sides | frequency | the same with the annulus to tank | frequency |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f mm | %.1f cm3 | %.1f cm3 | %.2f MN/m | %.1f Hz | %.2f MN/m | %.1f Hz |" % (
+            r["position_mm"], r["v_bore_cm3"], r["v_rod_cm3"], r["k_two_mn_m"], r["hz_two"],
+            r["k_bore_mn_m"], r["hz_bore"]))
+    return "\n".join(out)
+
+
+def two_volume_markdown(rows) -> str:
+    import textwrap
+    out = [two_volume_table(rows), ""]
+    mid = min(rows, key=lambda r: abs(r["position_mm"] - 100.0))
+    cap = max(rows, key=lambda r: -r["position_mm"])
+    rod_end = max(rows, key=lambda r: r["position_mm"])
+    #: the single-volume number the table above quotes, computed here rather than copied into the
+    #: sentence: the annulus, at the whole stroke's worth of oil
+    _a = C.piston_area_m2(C.BORE_M, C.ROD_M)
+    single_hz = C.natural_hz(C.hydraulic_stiffness_n_per_m(_a, C.trapped_volume_m3(_a)), 50.0)
+    out.append(textwrap.fill(
+        "The axis is stiffest at its ends and softest in the middle: %.1f Hz at mid-stroke, %.1f at the "
+        "cap end and %.1f at the rod end, against the %.1f Hz the annulus alone gives in the table "
+        "above. Both faces hold oil and both resist the same displacement, so the springs are in "
+        "parallel and each one is ``beta A / length`` - which is why the frequency is a function of "
+        "where the piston is and not a property of the cylinder. Porting the annulus to tank is the "
+        "control, and it says where the difference comes from: at mid-stroke the bore alone gives %.1f Hz "
+        "against %.1f because the annulus is carrying a real share of it, while at the cap end the two "
+        "are within two per cent of each other because the annulus has been squeezed to nothing and the "
+        "bore side is the whole spring. So the single number above is neither the top nor the bottom of "
+        "this one, and a designer who sizes a servo axis from it is %.1f times off at mid-stroke."
+        % (mid["hz_two"], cap["hz_two"], rod_end["hz_two"], single_hz,
+           mid["hz_bore"], mid["hz_two"], mid["hz_two"] / single_hz), width=92))
+    return "\n".join(out)
+
+
 def damping_rows(openings_mm=OPENINGS_MM, pressures_bar=(50.0, 100.0, 200.0), mass_kg=50.0,
                  bore_m=C.BORE_M, rod_m=C.ROD_M):
     a = C.piston_area_m2(bore_m, rod_m)
@@ -351,7 +417,7 @@ def replace_block(name, text):
     path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
 
 
-def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line):
+def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two):
     DOCS.mkdir(exist_ok=True)
     css = ("body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;"
            "line-height:1.5;color:#16181d}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}"
@@ -381,6 +447,7 @@ def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line):
             "<h2>The other side of the piston</h2>", to_html(differential_markdown(diff)),
             to_html(regeneration_markdown(regen)),
             "<h2>The oil's own spring</h2>", to_html(stiffness_markdown(stiff)),
+            "<h2>Both sides of the piston</h2>", to_html(two_volume_table(two)),
             "<h2>The valve is the damper</h2>", to_html(damping_markdown(damp)),
             "<h2>Air in the oil</h2>", to_html(air_markdown(air)),
             "<h2>The seal's clearance</h2>", to_html(leak_markdown(leak)),
@@ -402,6 +469,8 @@ def main():
     regen = regeneration_rows()
     replace_block("differential", differential_markdown(diff) + "\n\n" + regeneration_markdown(regen))
     replace_block("stiffness", stiffness_markdown(stiff))
+    two = two_volume_rows()
+    replace_block("two_volume", two_volume_markdown(two))
     replace_block("damping", damping_markdown(damp))
     air = air_rows()
     replace_block("air", air_markdown(air))
@@ -412,10 +481,10 @@ def main():
     line = hose_line_rows()
     replace_block("hose_line", hose_line_markdown(line))
     (RES / "bench.json").write_text(json.dumps(
-        {"force": force, "speed": speed, "stiffness": stiff, "damping": damp,
+        {"force": force, "speed": speed, "stiffness": stiff, "two_volume": two, "damping": damp,
          "air": air, "leak": leak, "hose": hose, "differential": diff,
          "regeneration": regen}, indent=1))
-    page(force, speed, diff, regen, stiff, damp, air, leak, hose, line)
+    page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two)
     print(force_markdown(force)); print(); print(speed_markdown(speed)); print()
     print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp)); print()
     print(air_markdown(air)); print(); print(leak_markdown(leak)); print()

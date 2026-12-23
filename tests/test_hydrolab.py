@@ -234,6 +234,31 @@ check("every row on the page is a row of a table, not a paragraph that landed in
 check("the page carries the differential and the regeneration tables",
       "The other side of the piston" in _page and "156.25 bar" in _page)
 
+# --- both sides of the piston ------------------------------------------------------------------
+_two = bench.two_volume_rows()
+_hz = [r["hz_two"] for r in _two]
+check("the axis is softest at mid-stroke and stiffest at the ends",
+      min(_hz) == _two[2]["hz_two"] and _hz[0] > 2.0 * min(_hz) and _hz[-1] > 2.0 * min(_hz),
+      [round(v, 1) for v in _hz])
+check("and the two-volume model is stiffer than either side alone at every position",
+      all(r["k_two_mn_m"] > r["k_bore_mn_m"] for r in _two),
+      [(round(r["k_two_mn_m"], 2), round(r["k_bore_mn_m"], 2)) for r in _two])
+# the control: porting the annulus to tank is the one-volume model with the bore's area, exactly
+_a_b = C.piston_area_m2(C.BORE_M, 0.0)
+_x = 0.5 * C.STROKE_M
+check("with the annulus to tank the model is beta A_b^2 / V_b and nothing else",
+      abs(C.two_volume_stiffness_n_per_m(_x, rod_side_open=True)
+          - C.hydraulic_stiffness_n_per_m(_a_b, _a_b * (_x + 0.010))) < 1e-6,
+      C.two_volume_stiffness_n_per_m(_x, rod_side_open=True))
+# and with no rod the two ends are the same cylinder, so the frequency must be symmetric
+check("a rodless cylinder's two ends give the same frequency, to the last digit",
+      abs(C.two_volume_stiffness_n_per_m(0.0, rod_m=0.0)
+          - C.two_volume_stiffness_n_per_m(C.STROKE_M, rod_m=0.0)) < 1e-6)
+check("the README quotes the two-volume table and the paragraph that reads it",
+      bench.two_volume_markdown(_two) in readme)
+check("and the Limits names the side the single-volume numbers are, which it used to get wrong",
+      "are the annulus at the whole stroke's worth of" in readme)
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 

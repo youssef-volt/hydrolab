@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 77 checks
+python3 tests/test_hydrolab.py         # 83 checks
 ```
 
 ## Force
@@ -111,6 +111,62 @@ python3 -c "import bench; print(bench.stiffness_markdown(bench.stiffness_rows())
 | 200 kg | 263.9 cm3 | 9.57 MN/m | 34.8 Hz |
 <!-- stiffness:end -->
 ```
+
+The `A` in that formula is the annulus, and the `V` is the whole stroke's worth of oil: one side of
+the piston, taken at one position. The section below has both sides.
+
+## Both sides of the piston, which is a spring that depends on where it is
+
+The Limits say the dynamics are one volume at one pressure, and the table above is that volume - the
+annulus, holding the whole stroke's worth of oil, at every position. A differential cylinder has oil on
+both faces. Moving the piston squeezes one volume and stretches the other, and both resist the same
+displacement, so the two springs are in parallel:
+
+```
+k = beta A_b^2 / V_b + beta A_r^2 / V_r
+```
+
+Each term collapses to `beta A / length`, because each volume is an area times a length: a side's
+stiffness is set by its area and by how much oil is left in it, not by the square of the area. That is
+why the axis has no single frequency - at one end of the stroke the volume behind the piston is the
+dead volume alone, at the other end the annulus is, and in the middle neither is.
+
+```bash
+python3 -c "import bench; print(bench.two_volume_markdown(bench.two_volume_rows()))"
+```
+```
+<!-- two_volume:start -->
+| piston at | bore-side oil | annulus oil | the axis, both sides | frequency | the same with the annulus to tank | frequency |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 mm | 19.6 cm3 | 263.9 cm3 | 323.73 MN/m | 405.0 Hz | 314.16 MN/m | 398.9 Hz |
+| 50 mm | 117.8 cm3 | 201.1 cm3 | 64.93 MN/m | 181.4 Hz | 52.36 MN/m | 162.9 Hz |
+| 100 mm | 216.0 cm3 | 138.2 cm3 | 46.84 MN/m | 154.0 Hz | 28.56 MN/m | 120.3 Hz |
+| 150 mm | 314.2 cm3 | 75.4 cm3 | 53.15 MN/m | 164.1 Hz | 19.63 MN/m | 99.7 Hz |
+| 200 mm | 412.3 cm3 | 12.6 cm3 | 216.02 MN/m | 330.8 Hz | 14.96 MN/m | 87.1 Hz |
+
+The axis is stiffest at its ends and softest in the middle: 154.0 Hz at mid-stroke, 405.0 at
+the cap end and 330.8 at the rod end, against the 69.6 Hz the annulus alone gives in the
+table above. Both faces hold oil and both resist the same displacement, so the springs are
+in parallel and each one is ``beta A / length`` - which is why the frequency is a function
+of where the piston is and not a property of the cylinder. Porting the annulus to tank is
+the control, and it says where the difference comes from: at mid-stroke the bore alone gives
+120.3 Hz against 154.0 because the annulus is carrying a real share of it, while at the cap
+end the two are within two per cent of each other because the annulus has been squeezed to
+nothing and the bore side is the whole spring. So the single number above is neither the top
+nor the bottom of this one, and a designer who sizes a servo axis from it is 2.2 times off
+at mid-stroke.
+<!-- two_volume:end -->
+```
+
+Two things are wrong with a single number here, and the smaller one is the side. The annulus is the
+wrong side for a cylinder pushing a load - the pressure that holds the load acts on the bore - so the
+table above understates even the one-volume model: 69.6 Hz against 87.1 with the bore's area at the same
+full-stroke volume. The larger one is that neither is the axis. With both faces trapped it is 154 Hz at
+mid-stroke, 405 at the cap end and 331 at the rod end, so the frequency is a function of where the
+piston is, and a servo axis sized from one number is 2.2 times off at the middle of its own stroke. The
+single-volume numbers elsewhere in this file are the annulus at full stroke and are left as they are
+rather than silently rescaled in place: the Limits now says which side they are, and this section is the
+answer to it.
 
 ## The valve is the damper
 
@@ -337,8 +393,13 @@ long enough for its oil to weigh something.
   `stall_back_pressure_pa`, the section above): a 50 mm bore on a 30 mm rod loses its whole capacity at
   1.56 times its supply pressure on the rod side, and a regenerated circuit runs at `Q / A_rod`, 2.78
   times the plain extending speed on 36% of the force (`regeneration_force_n`). What is still one
-  volume at one pressure is the dynamics: the stiffness, the frequency and the damping ratio are the
-  bore side's alone, so a regenerated or a back-pressured cylinder has no two-volume model here. The hose's
+  volume at one pressure was the dynamics, and the section below prices both sides: the stiffness, the
+  frequency and the damping ratio in the tables above are the annulus at the whole stroke's worth of
+  oil, and with both faces trapped the axis runs from 154 Hz at mid-stroke to 405 at the cap end. Those
+  single-volume numbers are the annulus and not the bore, which this list used to get wrong, and they
+  are left as they are rather than rescaled in place. What is still missing is a regenerated or a
+  back-pressured circuit, where the two sides' pressures are set by the circuit and not by the oil's
+  compression alone. The hose's
   capacitance is in now (`hose_compliance_m3_pa`, the section above): a metre of braided hose is
   3.2% of the oil's compliance and costs 1.4% of the frequency, while an unbraided one is 96 times
   the oil's and takes the axis from 69.6 Hz to 7.1 - but it enters as a lumped capacitance, so a
