@@ -371,6 +371,36 @@ check("doubling the port quarters the override and halves the force",
 check("the README quotes the flow-force table and the paragraph that reads it",
       C.flow_force_markdown(_ff) in readme)
 
+# --- the regenerated circuit ----------------------------------------------------------------
+_rg = C.regenerative_rows()
+check("the regenerated spring is beta A^2 / V with the rod's area and both sides' oil",
+      all(abs(r["k_regen_mn_m"] * 1e6 - C.BETA_PA * C.rod_area_m2() ** 2
+              / (C.piston_area_m2(0.050, 0.0) * (r["position_mm"] / 1000.0 + 0.010)
+                 + C.piston_area_m2(0.050, 0.030) * (0.200 - r["position_mm"] / 1000.0 + 0.010)))
+          < 1e-6 for r in _rg))
+check("the plain column is the two-volume table's own annulus-to-tank number, row for row",
+      all(abs(r["k_plain_mn_m"] * 1e6 - C.two_volume_stiffness_n_per_m(
+              r["position_mm"] / 1000.0, rod_side_open=True)) < 1e-9 for r in _rg))
+check("the regenerated circuit holds the rod's share of the force and pushes at the bore's",
+      all(abs(r["force_regen_kn"] / r["force_plain_kn"]
+              - C.rod_area_m2() / C.piston_area_m2(0.050, 0.0)) < 1e-12 for r in _rg))
+check("the oil the two sides share grows by exactly the rod's area times the stroke",
+      abs((_rg[-1]["shared_cm3"] - _rg[0]["shared_cm3"]) - 1e6 * C.rod_area_m2() * 0.200) < 1e-9)
+check("the regenerated axis is softer everywhere, and least so at the rod end",
+      all(r["softer"] > 1.0 for r in _rg)
+      and all(b["softer"] < a["softer"] for a, b in zip(_rg, _rg[1:])))
+check("its frequency barely moves while the plain one's moves four and a half times",
+      _rg[0]["hz_regen"] / _rg[-1]["hz_regen"] < 1.3
+      and _rg[0]["hz_plain"] / _rg[-1]["hz_plain"] > 4.0,
+      (_rg[0]["hz_regen"] / _rg[-1]["hz_regen"], _rg[0]["hz_plain"] / _rg[-1]["hz_plain"]))
+check("the same valve on the softer spring is the better damped axis, at every position",
+      all(r["zeta_regen"] > r["zeta_plain"] for r in _rg))
+check("with no rod there is no regenerated circuit: the spring and the force both go to nothing",
+      C.regenerative_stiffness_n_per_m(0.1, rod_m=1e-7) < 1e-6
+      and C.regeneration_force_n(100e5, rod_m=1e-7) < 1e-6)
+check("the README quotes the regenerated table and the paragraphs that read it",
+      C.regenerative_markdown(_rg) in readme)
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 

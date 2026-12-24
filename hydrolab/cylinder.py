@@ -734,3 +734,163 @@ def spool_stability_markdown(rows) -> str:
             worst["pressure_bar"], worst["gradient_n_mm"], weak[0]["spring_n_mm"],
             weak[0]["net_n_mm"], strong[0]["spring_n_mm"], worst["ratio"]), width=92))
     return "\n".join(out)
+
+
+#: the piston positions the regenerated-circuit table walks, as a fraction of the stroke
+REGEN_POSITIONS = (0.0, 0.25, 0.5, 0.75, 1.0)
+#: the valve the two circuits are compared at: the damping table's own middle row, so the coefficient
+#: in the comparison is one the file already prints
+REGEN_OPENING_MM = 2.0
+REGEN_PRESSURE_BAR = 100.0
+
+
+def regenerative_stiffness_n_per_m(x_m: float, beta_pa: float = BETA_PA, bore_m: float = BORE_M,
+                                   rod_m: float = ROD_M, stroke_m: float = STROKE_M,
+                                   dead_m: float = 0.010) -> float:
+    """The axis's spring with the annulus discharging into the bore side, at this position.
+
+    A regenerated circuit connects the two sides: the oil the annulus pushes out goes into the bore
+    side instead of to tank, so the two volumes are one volume at one pressure. Moving the piston by
+    ``dx`` grows the bore side by ``A_b dx`` and shrinks the annulus by ``A_r dx``, so the connected
+    pair holds ``A_b - A_r = A_rod`` more oil per millimetre - the rod's area, which is also the area
+    the pressure pushes on - and
+
+        k = beta A_rod^2 / (V_b + V_r)
+
+    Nothing new: it is the same ``beta A^2 / V`` the whole file is built on, with the area that moves
+    and the volume that moves it. It is much softer than the plain circuit, because the rod's area is
+    smaller than the bore's and the volume is larger by the annulus's whole share.
+
+    The two sides are not at exactly the same pressure - the valve between them takes the annulus
+    flow, and its drop is carried in ``regenerative_damping_ratio`` below - but the spring is the
+    static one, where that drop is a constant and not a stiffness.
+    """
+    if not 0.0 <= x_m <= stroke_m:
+        raise ValueError("the piston is inside the stroke")
+    a_b = piston_area_m2(bore_m, 0.0)
+    a_r = piston_area_m2(bore_m, rod_m)
+    a_rod = rod_area_m2(bore_m, rod_m)
+    shared = a_b * (x_m + dead_m) + a_r * (stroke_m - x_m + dead_m)
+    return beta_pa * a_rod ** 2 / shared
+
+
+def regenerative_damping_ratio(x_m: float, opening_m: float, dp_pa: float, mass_kg: float = 50.0,
+                               beta_pa: float = BETA_PA, bore_m: float = BORE_M,
+                               rod_m: float = ROD_M, stroke_m: float = STROKE_M,
+                               dead_m: float = 0.010) -> float:
+    """The regenerated circuit's damping ratio, which is the plain one with the annulus's area in it.
+
+    In regeneration the annulus discharges through the valve into the bore side, so the valve carries
+    ``A_r v`` and the drop it makes is ``A_r v / G``, on the annulus side: the annulus is upstream of
+    the bore, because the oil is leaving it. The force on the rod is ``p_b A_b - p_r A_r`` with
+    ``p_r = p_b + drop``, which is ``p_b A_rod - drop A_r``, so the velocity-dependent part is
+    ``A_r^2 v / G`` and
+
+        zeta = A_r^2 / (2 G sqrt(k m))
+
+    against the plain circuit's ``A_b^2 / G``. The area is smaller and the spring is smaller, and the
+    spring falls further: at mid-stroke the regenerated axis is the more damped of the two.
+    """
+    if dp_pa <= 0.0:
+        return float("inf")
+    g = pressure_flow_coeff_m3_s_pa(opening_m, dp_pa)
+    a_r = piston_area_m2(bore_m, rod_m)
+    k = regenerative_stiffness_n_per_m(x_m, beta_pa, bore_m, rod_m, stroke_m, dead_m)
+    return a_r ** 2 / (2.0 * g * math.sqrt(k * mass_kg))
+
+
+def regenerative_rows(positions=REGEN_POSITIONS, mass_kg: float = 50.0,
+                      pressure_bar: float = REGEN_PRESSURE_BAR, opening_mm: float = REGEN_OPENING_MM,
+                      bore_m: float = BORE_M, rod_m: float = ROD_M, stroke_m: float = STROKE_M,
+                      dead_m: float = 0.010) -> list:
+    """The regenerated circuit's spring beside the plain one, along the stroke.
+
+    The Limits say a regenerated circuit is not modelled because "the two sides' pressures are set by
+    the circuit and not by the oil's compression alone". This is that circuit's spring and its
+    frequency, at the same valve and the same pressure the damping table uses. The plain column is the
+    control: it is ``two_volume_stiffness_n_per_m`` with the annulus ported to tank, the number the
+    table above prints, and it has to come out identical.
+    """
+    a_b = piston_area_m2(bore_m, 0.0)
+    a_r = piston_area_m2(bore_m, rod_m)
+    a_rod = rod_area_m2(bore_m, rod_m)
+    g = pressure_flow_coeff_m3_s_pa(opening_mm / 1000.0, pressure_bar * 1e5)
+    rows = []
+    for frac in positions:
+        x = frac * stroke_m
+        v_b = a_b * (x + dead_m)
+        v_r = a_r * (stroke_m - x + dead_m)
+        k_plain = two_volume_stiffness_n_per_m(x, bore_m=bore_m, rod_m=rod_m, stroke_m=stroke_m,
+                                              dead_m=dead_m, rod_side_open=True)
+        k_regen = regenerative_stiffness_n_per_m(x, bore_m=bore_m, rod_m=rod_m,
+                                                 stroke_m=stroke_m, dead_m=dead_m)
+        rows.append({
+            "position_mm": 1000.0 * x,
+            "shared_cm3": 1e6 * (v_b + v_r),
+            "k_plain_mn_m": k_plain / 1e6, "k_regen_mn_m": k_regen / 1e6,
+            "softer": k_plain / k_regen,
+            "hz_plain": natural_hz(k_plain, mass_kg), "hz_regen": natural_hz(k_regen, mass_kg),
+            "zeta_plain": damping_ratio(a_b, v_b, mass_kg, g),
+            "zeta_regen": regenerative_damping_ratio(x, opening_mm / 1000.0, pressure_bar * 1e5,
+                                                     mass_kg, bore_m=bore_m, rod_m=rod_m,
+                                                     stroke_m=stroke_m, dead_m=dead_m),
+            "force_plain_kn": force_n(pressure_bar * 1e5, a_b) / 1e3,
+            "force_regen_kn": force_n(pressure_bar * 1e5, a_rod) / 1e3})
+    return rows
+
+
+def regenerative_markdown(rows) -> str:
+    import textwrap
+    out = ["| piston at | plain extending | regenerating | softer by | frequency, plain "
+           "| frequency, regenerating | damping ratio, regenerating |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f mm | %.2f MN/m | %.2f MN/m | %.1f | %.1f Hz | %.1f Hz | %.2f |" % (
+            r["position_mm"], r["k_plain_mn_m"], r["k_regen_mn_m"], r["softer"],
+            r["hz_plain"], r["hz_regen"], r["zeta_regen"]))
+    out.append("")
+    mid = rows[len(rows) // 2]
+    first, last = rows[0], rows[-1]
+    a_b = piston_area_m2()
+    a_rod = rod_area_m2()
+    k_two = two_volume_stiffness_n_per_m(0.5 * STROKE_M)
+    v_b0 = 1e6 * a_b * 0.010
+    v_b1 = 1e6 * a_b * (STROKE_M + 0.010)
+    out.append(textwrap.fill(
+        "The plain column is the control and it is the table above's own annulus-to-tank number: "
+        "%.2f MN/m at mid-stroke, against %.2f for the same axis with both faces trapped. The "
+        "regenerated circuit connects the two sides, so the oil it holds is the two volumes together - "
+        "%.0f cm3 at mid-stroke - and the area it pushes on is the rod's, %.2f cm2 against the bore's "
+        "%.2f. The same cylinder is therefore %.1f times softer there, and it holds %.2f kN where the "
+        "plain circuit holds %.2f: the force table's %.0f%% in another currency. The frequency comes "
+        "with it, %.1f Hz against %.1f, so a press on its approach rings at a third of the frequency it "
+        "rings at once it has switched to the full area."
+        % (mid["k_plain_mn_m"], k_two / 1e6, mid["shared_cm3"], 1e4 * a_rod, 1e4 * a_b,
+           mid["softer"], mid["force_regen_kn"], mid["force_plain_kn"],
+           100.0 * mid["force_regen_kn"] / mid["force_plain_kn"], mid["hz_regen"], mid["hz_plain"]),
+        width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "The second thing in the table is how little the regenerated axis moves with position: %.1f Hz "
+        "at the cap end and %.1f at the rod end, a factor of %.2f, against %.1f and %.1f on the plain "
+        "circuit, a factor of %.2f. The reason is the volume. The oil the two sides share goes from "
+        "%.0f to %.0f cm3 over the stroke, because the bore gains exactly what the annulus loses and "
+        "the difference is the rod's area, while the bore side alone goes from %.1f to %.0f cm3. So "
+        "the plain axis is stiffest exactly where the regenerated one is not - %.0f times stiffer at "
+        "the cap end, where its whole spring is the dead volume behind the piston."
+        % (first["hz_regen"], last["hz_regen"], first["hz_regen"] / last["hz_regen"],
+           first["hz_plain"], last["hz_plain"], first["hz_plain"] / last["hz_plain"],
+           first["shared_cm3"], last["shared_cm3"], v_b0, v_b1, first["softer"]), width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "The damping goes the other way, and it is the air section's result again: the valve is the "
+        "same valve, so a softer spring makes it a relatively stronger damper. In regeneration the "
+        "coefficient is ``A_r^2 / G`` against the plain circuit's ``A_b^2 / G``, and the spring falls "
+        "further than the area does, so it rises from the plain circuit's %.2f to %.2f at mid-stroke. The plain "
+        "column's numbers are the bore side at its own volume and not the annulus at full stroke that "
+        "the damping table above quotes - the same formula on a different volume, which is why %.2f is "
+        "not 0.95. What follows is that a regenerated circuit is not only fast and weak: it is soft, "
+        "and it is the better damped of the two, and the number a servo loop is sized on - the "
+        "frequency - is the one that moved most."
+        % (mid["zeta_plain"], mid["zeta_regen"], mid["zeta_plain"]), width=92))
+    return "\n".join(out)

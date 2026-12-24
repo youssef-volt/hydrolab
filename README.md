@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 109 checks
+python3 tests/test_hydrolab.py         # 118 checks
 ```
 
 ## Force
@@ -167,6 +167,58 @@ piston is, and a servo axis sized from one number is 2.2 times off at the middle
 single-volume numbers elsewhere in this file are the annulus at full stroke and are left as they are
 rather than silently rescaled in place: the Limits now says which side they are, and this section is the
 answer to it.
+
+## A regenerated circuit, which is soft as well as fast
+
+The section above prices an axis with both faces trapped. A regenerated circuit is the same cylinder
+with the two sides connected: the annulus discharges into the bore side instead of to tank. The Limits
+said it was not modelled, because "the two sides' pressures are set by the circuit and not by the
+oil's compression alone", and the spring is the same `beta A^2 / V` the whole file is built on - with
+the area that actually moves and the volume that actually holds it. The piston displaces the rod's
+area per millimetre, and the oil it displaces is both sides together, so both numbers are already here:
+the bore, the rod, the stroke and the valve.
+
+```bash
+python3 -c "from hydrolab import cylinder as C; print(C.regenerative_markdown(C.regenerative_rows()))"
+```
+```
+<!-- regen_stiffness:start -->
+| piston at | plain extending | regenerating | softer by | frequency, plain | frequency, regenerating | damping ratio, regenerating |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 mm | 314.16 MN/m | 2.82 MN/m | 111.4 | 398.9 Hz | 37.8 Hz | 1.75 |
+| 50 mm | 52.36 MN/m | 2.51 MN/m | 20.9 | 162.9 Hz | 35.6 Hz | 1.85 |
+| 100 mm | 28.56 MN/m | 2.26 MN/m | 12.7 | 120.3 Hz | 33.8 Hz | 1.95 |
+| 150 mm | 19.63 MN/m | 2.05 MN/m | 9.6 | 99.7 Hz | 32.2 Hz | 2.05 |
+| 200 mm | 14.96 MN/m | 1.88 MN/m | 8.0 | 87.1 Hz | 30.9 Hz | 2.14 |
+
+The plain column is the control and it is the table above's own annulus-to-tank number:
+28.56 MN/m at mid-stroke, against 46.84 for the same axis with both faces trapped. The
+regenerated circuit connects the two sides, so the oil it holds is the two volumes together
+- 354 cm3 at mid-stroke - and the area it pushes on is the rod's, 7.07 cm2 against the
+bore's 19.63. The same cylinder is therefore 12.7 times softer there, and it holds 7.07 kN
+where the plain circuit holds 19.63: the force table's 36% in another currency. The
+frequency comes with it, 33.8 Hz against 120.3, so a press on its approach rings at a third
+of the frequency it rings at once it has switched to the full area.
+
+The second thing in the table is how little the regenerated axis moves with position: 37.8
+Hz at the cap end and 30.9 at the rod end, a factor of 1.22, against 398.9 and 87.1 on the
+plain circuit, a factor of 4.58. The reason is the volume. The oil the two sides share goes
+from 284 to 425 cm3 over the stroke, because the bore gains exactly what the annulus loses
+and the difference is the rod's area, while the bore side alone goes from 19.6 to 412 cm3.
+So the plain axis is stiffest exactly where the regenerated one is not - 111 times stiffer
+at the cap end, where its whole spring is the dead volume behind the piston.
+
+The damping goes the other way, and it is the air section's result again: the valve is the
+same valve, so a softer spring makes it a relatively stronger damper. In regeneration the
+coefficient is ``A_r^2 / G`` against the plain circuit's ``A_b^2 / G``, and the spring falls
+further than the area does, so it rises from the plain circuit's 1.34 to 1.95 at mid-stroke.
+The plain column's numbers are the bore side at its own volume and not the annulus at full
+stroke that the damping table above quotes - the same formula on a different volume, which
+is why 1.34 is not 0.95. What follows is that a regenerated circuit is not only fast and
+weak: it is soft, and it is the better damped of the two, and the number a servo loop is
+sized on - the frequency - is the one that moved most.
+<!-- regen_stiffness:end -->
+```
 
 ## The valve is the damper
 
@@ -611,9 +663,16 @@ dynamic model of the oil column and is not in this file.
   frequency and the damping ratio in the tables above are the annulus at the whole stroke's worth of
   oil, and with both faces trapped the axis runs from 154 Hz at mid-stroke to 405 at the cap end. Those
   single-volume numbers are the annulus and not the bore, which this list used to get wrong, and they
-  are left as they are rather than rescaled in place. What is still missing is a regenerated or a
-  back-pressured circuit, where the two sides' pressures are set by the circuit and not by the oil's
-  compression alone. The hose's
+  are left as they are rather than rescaled in place. A regenerated circuit is in now
+  (`regenerative_stiffness_n_per_m`, `regenerative_rows`, the section above): with the annulus
+  discharging into the bore side, the pair holds the rod's area per millimetre and both volumes
+  together, so at mid-stroke the same cylinder is 12.7 times softer than the plain one - 2.26 MN/m
+  against 28.56 - and rings at 33.8 Hz against 120.3, on 36% of the force and 2.78 times the speed.
+  Its frequency barely moves along the stroke, 37.8 to 30.9 Hz, because the oil the two sides share
+  changes only by the rod's area times the stroke. The two sides are taken at one pressure for the
+  spring, with the valve's drop between them carried in the damping instead. What is still missing is
+  the back-pressured circuit, where a second valve on the rod side sets that pressure and the two
+  sides are at pressures neither of them chose. The hose's
   capacitance is in now (`hose_compliance_m3_pa`, the section above): a metre of braided hose is
   3.2% of the oil's compliance and costs 1.4% of the frequency, while an unbraided one is 96 times
   the oil's and takes the axis from 69.6 Hz to 7.1 - but it enters as a lumped capacitance, so a
