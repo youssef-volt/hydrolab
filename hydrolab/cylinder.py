@@ -662,3 +662,75 @@ def flow_force_markdown(rows) -> str:
             worst["override_bar"], worst["override_pct"], worst["force_n"],
             best["area_mm2"], best["override_bar"], best["force_n"]), width=92))
     return chr(10).join(out)
+
+
+#: spool centring springs, N/mm - supplied, because no valve here is a part. A solenoid valve's
+#: centring spring is usually a few newtons per millimetre and the flow force is the same order
+SPRING_RATES_N_PER_MM = (5.0, 10.0, 20.0, 40.0)
+
+#: the land width the port opens along, m - the same 4 mm the lap section uses
+PORT_WIDTH_M = 0.004
+
+
+def flow_force_gradient_n_per_m(dp_pa: float, width_m: float = PORT_WIDTH_M, cd: float = 0.62,
+                                jet_angle_deg: float = 69.0) -> float:
+    """How fast the steady flow force grows as the port opens: ``2 Cd w dp cos(theta)``, N/m.
+
+    The force is proportional to the open area, and the area is the land width times the travel, so the
+    force has a gradient with respect to the spool's own position - a stiffness. It pushes the spool
+    further open (the force acts to close the port, so it resists the opening the solenoid commanded),
+    which means it subtracts from whatever spring holds the spool at centre. A gradient larger than the
+    spring's leaves the spool with no stable position between its stops.
+    """
+    if dp_pa < 0.0 or width_m <= 0.0:
+        raise ValueError("a non-negative pressure over a positive width")
+    return 2.0 * cd * width_m * dp_pa * math.cos(math.radians(jet_angle_deg))
+
+
+def spool_stability_rows(pressures_bar=(20.0, 50.0, 100.0, 200.0),
+                         springs=SPRING_RATES_N_PER_MM, width_m: float = PORT_WIDTH_M,
+                         cd: float = 0.62, jet_angle_deg: float = 69.0) -> list:
+    """The flow force's stiffness against the spring's, and which of them wins.
+
+    The net stiffness at an opening is ``k_spring - dF/dx``: the spring pulls the spool back to centre
+    and the flow force pushes it open, so the flow force is a negative spring. When the gradient is the
+    larger of the two the net is negative and the spool has no equilibrium inside its travel - it runs
+    to a stop, and the valve is on or off rather than proportional.
+    """
+    rows = []
+    for spring in springs:
+        k_spring = spring * 1000.0
+        for pressure in pressures_bar:
+            grad = flow_force_gradient_n_per_m(pressure * 1e5, width_m, cd, jet_angle_deg)
+            rows.append({"spring_n_mm": spring, "pressure_bar": pressure,
+                         "gradient_n_mm": grad / 1000.0,
+                         "net_n_mm": (k_spring - grad) / 1000.0,
+                         "stable": bool(k_spring > grad),
+                         "ratio": grad / k_spring})
+    return rows
+
+
+def spool_stability_markdown(rows) -> str:
+    import textwrap
+    out = ["| centring spring | supply pressure | the flow force's gradient | net stiffness | stable |",
+           "| ---: | ---: | ---: | ---: | :---: |"]
+    for r in rows:
+        out.append("| %.0f N/mm | %.0f bar | %.1f N/mm | %+.1f N/mm | %s |" % (
+            r["spring_n_mm"], r["pressure_bar"], r["gradient_n_mm"], r["net_n_mm"],
+            "yes" if r["stable"] else "no"))
+    out.append("")
+    weak = [r for r in rows if r["spring_n_mm"] == min(x["spring_n_mm"] for x in rows)]
+    strong = [r for r in rows if r["spring_n_mm"] == max(x["spring_n_mm"] for x in rows)]
+    worst = max(rows, key=lambda r: r["ratio"])
+    out.append(textwrap.fill(
+        "The gradient does not depend on the spool's velocity at all - it is the slope of the steady "
+        "force against opening - so a moving spool feels it as a spring and not as a drag, which is why "
+        "it is the one part of the transient that can be priced without a dynamic model. At %.0f bar "
+        "it is %.1f N/mm, so a %.0f N/mm centring spring has %.1f N/mm of net stiffness left and a "
+        "%.0f N/mm one has lost the argument entirely: the ratio is %.2f, the net is negative, and the "
+        "spool has no equilibrium between its stops. The stiffest spring in the table only wins at the "
+        "lowest pressure. What is not here is the added mass of the oil in the port, which is a "
+        "velocity-dependent term and needs a dynamic model this file does not carry." % (
+            worst["pressure_bar"], worst["gradient_n_mm"], weak[0]["spring_n_mm"],
+            weak[0]["net_n_mm"], strong[0]["spring_n_mm"], worst["ratio"]), width=92))
+    return "\n".join(out)

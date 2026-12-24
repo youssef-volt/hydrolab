@@ -316,6 +316,35 @@ check("and the lap becomes a time, -tau ln(1 - lap / travel), rather than a dist
 check("the README quotes the spool-lag table and the paragraph that reads it",
       C.spool_lag_markdown(C.spool_lag_rows()) in readme)
 
+# --- the flow force as a spring ------------------------------------------------------------
+_sg = C.spool_stability_rows()
+check("zero pressure is zero gradient, and the gradient is the slope of the steady force",
+      C.flow_force_gradient_n_per_m(0.0) == 0.0
+      and abs(C.flow_force_gradient_n_per_m(100e5)
+              - 2.0 * 0.62 * C.PORT_WIDTH_M * 100e5 * math.cos(math.radians(69.0))) < 1e-9)
+#: the closed form against the steady force's own finite difference: the same model, two routes. The
+#: flow has to be the orifice's own flow at each opening - holding it fixed instead would differentiate
+#: the other branch and give the wrong sign
+def _force_at_opening(x_m, dp_pa=100e5):
+    area = C.PORT_WIDTH_M * x_m
+    q = 0.62 * area * math.sqrt(2.0 * dp_pa / 850.0)
+    return C.flow_force_n(q, area)
+
+
+_h = 1e-7
+_fd = (_force_at_opening(0.001 + _h) - _force_at_opening(0.001)) / _h
+check("the gradient is the finite difference of the steady force, with the orifice's own flow at "
+      "each opening",
+      abs(_fd / C.flow_force_gradient_n_per_m(100e5) - 1.0) < 1e-5,
+      (_fd, C.flow_force_gradient_n_per_m(100e5)))
+check("a spring stiffer than the gradient is stable and one weaker is not",
+      all(r["stable"] == (r["spring_n_mm"] * 1000.0 > C.flow_force_gradient_n_per_m(r["pressure_bar"] * 1e5))
+          for r in _sg), [(r["spring_n_mm"], r["pressure_bar"], r["stable"]) for r in _sg])
+check("the gradient is set by the pressure alone and not by the spring",
+      len({round(r["gradient_n_mm"], 9) for r in _sg if r["pressure_bar"] == 100.0}) == 1)
+check("the README quotes the gradient table and the paragraph that reads it",
+      C.spool_stability_markdown(_sg) in readme)
+
 # --- the flow force and the override -----------------------------------------------------
 _ff = C.flow_force_rows()
 check("zero flow is zero force and zero override",

@@ -469,7 +469,7 @@ def replace_block(name, text):
     path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
 
 
-def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap, flow):
+def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap, flow, grad):
     DOCS.mkdir(exist_ok=True)
     css = ("body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;"
            "line-height:1.5;color:#16181d}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}"
@@ -518,7 +518,9 @@ def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap
             "<h2>The spool's lap, which is a dead band before it is anything else</h2>",
             to_html(C.lap_table(lap)),
             "<h2>The spool's flow force, and the pressure override</h2>",
-            to_html(C.flow_force_markdown(flow))]
+            to_html(C.flow_force_markdown(flow)),
+            "<h2>The flow force as a spring, and the spool it can destabilise</h2>",
+            to_html(C.spool_stability_markdown(grad))]
     (DOCS / "index.html").write_text("\n".join(html) + "\n")
 
 
@@ -551,11 +553,13 @@ def main():
     replace_block("spool_lag", C.spool_lag_markdown(spool))
     flow = C.flow_force_rows()
     replace_block("flow_force", C.flow_force_markdown(flow))
+    grad = C.spool_stability_rows()
+    replace_block("flow_gradient", C.spool_stability_markdown(grad))
     (RES / "bench.json").write_text(json.dumps(
         {"force": force, "speed": speed, "stiffness": stiff, "two_volume": two, "damping": damp,
          "air": air, "leak": leak, "hose": hose, "differential": diff,
-         "regeneration": regen, "lap": lap, "spool_lag": spool, "flow_force": flow}, indent=1))
-    page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap, flow)
+         "regeneration": regen, "lap": lap, "spool_lag": spool, "flow_force": flow, "flow_gradient": grad}, indent=1))
+    page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap, flow, grad)
     print(force_markdown(force)); print(); print(speed_markdown(speed)); print()
     print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp)); print()
     print(air_markdown(air)); print(); print(leak_markdown(leak)); print()

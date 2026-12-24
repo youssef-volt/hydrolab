@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 104 checks
+python3 tests/test_hydrolab.py         # 109 checks
 ```
 
 ## Force
@@ -546,6 +546,53 @@ is the whole of the angle's effect, so a port that turns the flow fully sideways
 at all. What is not modelled is the transient: a spool that is moving sees a flow force that changes
 as its port opens, and this is the steady number at a fixed opening.
 
+## The flow force as a spring, and the spool it can destabilise
+
+The flow-force section ends by saying the transient is not modelled. Most of the transient is, though,
+and it needs no dynamics: the force is proportional to the open area, the area is the land width times
+the travel, so the force has a gradient with respect to the spool's own position. That gradient is a
+stiffness - ``2 Cd w dp cos(theta)`` - and it pushes the spool further open, which means it subtracts
+from whatever spring holds the spool at centre. A gradient larger than the spring's leaves the spool
+with no equilibrium inside its travel: it runs to a stop, and a proportional valve becomes on or off.
+
+```sh
+python3 -c "from hydrolab import cylinder as C; print(C.spool_stability_markdown(C.spool_stability_rows()))"
+```
+
+<!-- flow_gradient:start -->
+| centring spring | supply pressure | the flow force's gradient | net stiffness | stable |
+| ---: | ---: | ---: | ---: | :---: |
+| 5 N/mm | 20 bar | 3.6 N/mm | +1.4 N/mm | yes |
+| 5 N/mm | 50 bar | 8.9 N/mm | -3.9 N/mm | no |
+| 5 N/mm | 100 bar | 17.8 N/mm | -12.8 N/mm | no |
+| 5 N/mm | 200 bar | 35.6 N/mm | -30.6 N/mm | no |
+| 10 N/mm | 20 bar | 3.6 N/mm | +6.4 N/mm | yes |
+| 10 N/mm | 50 bar | 8.9 N/mm | +1.1 N/mm | yes |
+| 10 N/mm | 100 bar | 17.8 N/mm | -7.8 N/mm | no |
+| 10 N/mm | 200 bar | 35.6 N/mm | -25.6 N/mm | no |
+| 20 N/mm | 20 bar | 3.6 N/mm | +16.4 N/mm | yes |
+| 20 N/mm | 50 bar | 8.9 N/mm | +11.1 N/mm | yes |
+| 20 N/mm | 100 bar | 17.8 N/mm | +2.2 N/mm | yes |
+| 20 N/mm | 200 bar | 35.6 N/mm | -15.6 N/mm | no |
+| 40 N/mm | 20 bar | 3.6 N/mm | +36.4 N/mm | yes |
+| 40 N/mm | 50 bar | 8.9 N/mm | +31.1 N/mm | yes |
+| 40 N/mm | 100 bar | 17.8 N/mm | +22.2 N/mm | yes |
+| 40 N/mm | 200 bar | 35.6 N/mm | +4.4 N/mm | yes |
+
+The gradient does not depend on the spool's velocity at all - it is the slope of the steady
+force against opening - so a moving spool feels it as a spring and not as a drag, which is
+why it is the one part of the transient that can be priced without a dynamic model. At 200
+bar it is 35.6 N/mm, so a 5 N/mm centring spring has 1.4 N/mm of net stiffness left and a 40
+N/mm one has lost the argument entirely: the ratio is 7.11, the net is negative, and the
+spool has no equilibrium between its stops. The stiffest spring in the table only wins at
+the lowest pressure. What is not here is the added mass of the oil in the port, which is a
+velocity-dependent term and needs a dynamic model this file does not carry.
+<!-- flow_gradient:end -->
+
+What is still not here is the velocity-dependent part of the transient: the oil in the port has mass,
+and a spool that is accelerating it feels an added mass as well as this stiffness. That term needs a
+dynamic model of the oil column and is not in this file.
+
 ## Limits
 
 - **A model, not a machine.** No cylinder, valve or oil was measured. The bore, rod, stroke, pressure,
@@ -595,7 +642,10 @@ as its port opens, and this is the steady number at a fixed opening.
   `rho Q v cos(theta)` and the override is `rho v^2 / 2` off the same jet, so at 20 L/min a 5 mm2 port
   holds 49 bar above a 100 bar setting and pushes 10.9 N on the spool - and a 2 mm2 port would need
   307% of the setting across itself, which is a restrictor rather than a valve. What is still absent
-  is the transient force on a spool that is moving.
+  is the velocity-dependent part of it: the quasi-static gradient is a stiffness now
+  (`spool_stability_rows`, the section below), 17.8 N/mm at 100 bar on a 4 mm land, which beats a
+  10 N/mm centring spring and leaves a 20 N/mm one 2.2 N/mm of net stiffness - but the added mass of
+  the oil in the port is a dynamic term and is not modelled.
 - **The load is a mass on a spring.** No friction, no structural compliance, and no external force,
   and gravity enters only as a static pressure: `hanging_load_rows`, the section above, sweeps a
   hanging load and finds that the weight reaches the spring through the gas and nowhere else. With no
