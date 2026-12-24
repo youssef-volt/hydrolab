@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 93 checks
+python3 tests/test_hydrolab.py         # 98 checks
 ```
 
 ## Force
@@ -455,6 +455,52 @@ long enough for its oil to weigh something.
 <!-- hose_line:end -->
 ```
 
+## The spool takes time to arrive, and the axis pays for it in damping
+
+The lap section ends by saying what it does not model: the lap is a static dead band, not the lag a
+real spool has on its way through one. A spool is a mass on a pilot pressure and it arrives with a
+time constant, and that time constant costs two things. The first is the axis's damping. The valve
+sets the damping through its pressure-flow coefficient `G`, and a spool with a lag sits in series with
+it, so at a frequency `w` the coefficient the oil sees is `G / (1 + j w tau)`: the part of the damping
+that is in phase with velocity falls as `1 / (1 + (w tau)^2)` and the rest becomes a spring. At the
+axis's own frequency a 2 ms spool is 41 degrees of phase, and the damping ratio is what is left. The
+second is the lap: a lap is a distance, and a spool that takes time to travel turns it into a time -
+the flow starts when the spool has crossed the lap, `-tau ln(1 - lap / travel)` after the command,
+which is the dead time a controller sees rather than the distance.
+
+```bash
+python3 -c "from hydrolab import cylinder as C; print(C.spool_lag_markdown(C.spool_lag_rows()))"
+```
+```
+<!-- spool_lag:start -->
+| the spool's time constant | the phase it adds at the axis | of its flow it delivers there | the axis's damping ratio | the lap, as a time |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.0 ms | 0.0 deg | 1.00 | 0.95 | 0.00 ms |
+| 0.5 ms | 12.3 deg | 0.98 | 0.91 | 0.05 ms |
+| 1.0 ms | 23.6 deg | 0.92 | 0.80 | 0.11 ms |
+| 2.0 ms | 41.2 deg | 0.75 | 0.54 | 0.21 ms |
+| 5.0 ms | 65.4 deg | 0.42 | 0.16 | 0.53 ms |
+| 10.0 ms | 77.1 deg | 0.22 | 0.05 | 1.05 ms |
+
+The zero row is the control: no lag, no phase, the damping ratio 0.95 the tables above
+quote, and a lap that is a distance rather than a time. The damping halves at 1 / w = 2.3
+ms, which is where the spool's time constant reaches a radian at the axis's own 70 Hz - the
+2 ms row is 0.54, just above half, and by 10.0 ms it is 0.05 against 0.95, with 77 degrees
+of phase in series with the valve. That is the statement the lap section could not make: a
+lap costs travel, and a lap plus a spool costs damping, because the spool crosses it late
+and slowly rather than instantly. The last column is the same fact in the units a controller
+sees: the 10% lap, which is 0.50 mm on a 5 mm spool, is a 1.05 ms dead time at the slowest
+spool here and no dead time at all at the fastest.
+<!-- spool_lag:end -->
+```
+
+The zero row is the control and it has to reproduce the damping ratio the tables above quote, which
+it does: 0.95, no phase, and a lap crossed in no time. What the sweep says is that the axis's damping
+is a property of the axis and the spool together rather than of the valve alone - it halves at
+`1 / w`, 2.3 ms here, and a 10 ms spool leaves 0.05 of the 0.95 the valve is credited with. So a
+frequency quoted for a hydraulic axis is a frequency for a spool that is fast against it, and this
+one is 70 Hz, which is where a 1 ms valve is the boundary rather than a comfortable choice.
+
 ## Limits
 
 - **A model, not a machine.** No cylinder, valve or oil was measured. The bore, rod, stroke, pressure,
@@ -494,8 +540,13 @@ long enough for its oil to weigh something.
   (`lap_rows`, the section above): a closed-centre spool's overlap shuts the port through a band either
   side of centre, where the gain is exactly zero, so a 10% lap on a 5 mm spool costs the first 0.5 mm of
   every move and 36% of the travel a 20 L/min demand needs. The spool travel and the lap are supplied
-  rather than measured, and what is still absent is the spool's own dynamics - the lap is a static
-  dead band, not the lag a real spool has on its way through one.
+  rather than measured. The spool's own dynamics is in now (`spool_lag_rows`, the section above), and
+  it is what the lap was missing: a first-order lag in series with the valve turns the pressure-flow
+  coefficient the damping rides on into `G / (1 + j w tau)`, so the damping the valve is credited with
+  falls as `1 / (1 + (w tau)^2)` and the lap becomes a time rather than a distance. The damping halves
+  at `1 / w` - 2.3 ms at this axis's 70 Hz - and a 10 ms spool leaves 0.05 of the 0.95 the tables above
+  quote, so a frequency quoted for a hydraulic axis is a frequency for a spool that is fast against it.
+  What is still absent is the spool's flow force and its pressure override.
 - **The load is a mass on a spring.** No friction, no structural compliance, and no external force,
   and gravity enters only as a static pressure: `hanging_load_rows`, the section above, sweeps a
   hanging load and finds that the weight reaches the spring through the gas and nowhere else. With no

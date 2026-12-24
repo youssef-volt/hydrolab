@@ -536,15 +536,18 @@ def main():
     replace_block("hose_line", hose_line_markdown(line))
     lap = C.lap_rows()
     replace_block("lap", C.lap_markdown(lap))
+    spool = C.spool_lag_rows()
+    replace_block("spool_lag", C.spool_lag_markdown(spool))
     (RES / "bench.json").write_text(json.dumps(
         {"force": force, "speed": speed, "stiffness": stiff, "two_volume": two, "damping": damp,
          "air": air, "leak": leak, "hose": hose, "differential": diff,
-         "regeneration": regen, "lap": lap}, indent=1))
+         "regeneration": regen, "lap": lap, "spool_lag": spool}, indent=1))
     page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap)
     print(force_markdown(force)); print(); print(speed_markdown(speed)); print()
     print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp)); print()
     print(air_markdown(air)); print(); print(leak_markdown(leak)); print()
-    print(hose_markdown(hose)); print(); print(C.lap_markdown(lap))
+    print(hose_markdown(hose)); print(); print(C.lap_markdown(lap)); print()
+    print(C.spool_lag_markdown(spool))
 
 
 if __name__ == "__main__":

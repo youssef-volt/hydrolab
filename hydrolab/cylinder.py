@@ -452,6 +452,91 @@ def lap_rows(laps=LAP_FRACTIONS, travel_m: float = SPOOL_TRAVEL_M, width_m: floa
     return rows
 
 
+#: the spool's own response times, s: a first-order lag on the position, swept because no valve here
+#: is a part. 0 is the instantaneous spool the rest of the file assumes.
+SPOOL_TAUS_S = (0.0, 0.0005, 0.001, 0.002, 0.005, 0.010)
+
+#: the opening and pressure the axis is damped at, and the lap the transit is timed across
+SPOOL_OPENING_MM = 2.0
+SPOOL_PRESSURE_BAR = 100.0
+
+
+def spool_lag_rows(taus_s=SPOOL_TAUS_S, mass_kg: float = 50.0, bore_m: float = BORE_M,
+                   rod_m: float = ROD_M, opening_mm: float = SPOOL_OPENING_MM,
+                   pressure_bar: float = SPOOL_PRESSURE_BAR, lap_frac: float = 0.10,
+                   travel_m: float = SPOOL_TRAVEL_M) -> list:
+    """What the spool's own lag costs the axis, which the lap section says is not modelled.
+
+    The Limits say the valve is a linearised orifice with no spool dynamics, and the lap section ends
+    by saying the lap is a static dead band rather than the lag a real spool has on its way through
+    one. A spool is a mass on a pilot pressure: it arrives with a time constant, and this prices the
+    two things that time constant costs.
+
+    The first is the axis's damping. The valve sets the damping through its pressure-flow coefficient
+    ``G``, and a spool with a lag sits in series with it: at a frequency ``w`` the coefficient the oil
+    sees is ``G / (1 + j w tau)``, so the part of the damping that is in phase with velocity falls as
+    ``1 / (1 + (w tau)^2)`` and the rest turns into a spring. At the axis's own frequency a 2 ms spool
+    is a whole radian of phase, and the damping ratio it leaves is ``zeta / (1 + (w tau)^2)`` - so
+    the frequency the table above quotes is only the axis's if the spool is fast against it.
+
+    The second is the lap. A lap is a distance, and a spool that takes time to travel turns it into a
+    time: the flow starts when the spool has crossed the lap, which is ``-tau ln(1 - lap / travel)``
+    after the command, and that is the dead time a controller sees rather than the distance.
+
+    The control is the zero row: no lag, no phase, the damping ratio the tables above quote to the
+    last digit, and a lap crossed in no time at all.
+    """
+    area = piston_area_m2(bore_m, rod_m)
+    volume = trapped_volume_m3(area)
+    k = hydraulic_stiffness_n_per_m(area, volume)
+    w = 2.0 * math.pi * natural_hz(k, mass_kg)
+    g = pressure_flow_coeff_m3_s_pa(opening_mm / 1000.0, pressure_bar * 1e5)
+    zeta = damping_ratio(area, volume, mass_kg, g)
+    lap_m = lap_frac * travel_m
+    rows = []
+    for tau in taus_s:
+        wr = w * tau
+        phase = math.degrees(math.atan(wr))
+        rows.append({"tau_s": tau, "phase_deg": phase,
+                     "magnitude": 1.0 / math.sqrt(1.0 + wr * wr),
+                     "zeta": zeta, "zeta_eff": zeta / (1.0 + wr * wr),
+                     "lap_s": (-tau * math.log(1.0 - lap_m / travel_m)) if tau > 0.0 else 0.0,
+                     "lap_mm": 1000.0 * lap_m, "axis_hz": natural_hz(k, mass_kg),
+                     "opening_mm": opening_mm, "pressure_bar": pressure_bar})
+    return rows
+
+
+def spool_lag_markdown(rows) -> str:
+    import textwrap
+    out = ["| the spool's time constant | the phase it adds at the axis | of its flow it delivers there "
+           "| the axis's damping ratio | the lap, as a time |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.1f ms | %.1f deg | %.2f | %.2f | %.2f ms |" % (
+            1000.0 * r["tau_s"], r["phase_deg"], r["magnitude"], r["zeta_eff"],
+            1000.0 * r["lap_s"]))
+    out.append("")
+    first = rows[0]
+    half = next((r for r in rows if r["zeta_eff"] < 0.5 * first["zeta"]), rows[-1])
+    worst = rows[-1]
+    out.append(textwrap.fill(
+        "The zero row is the control: no lag, no phase, the damping ratio %.2f the tables above quote, "
+        "and a lap that is a distance rather than a time. The damping halves at 1 / w = %.1f ms, which "
+        "is where the spool's time constant reaches a radian at the axis's own %.0f Hz - the 2 ms row "
+        "is %.2f, just above half, and by %.1f ms it is %.2f against %.2f, with %.0f degrees of phase "
+        "in series with the valve. That is the "
+        "statement the lap section could not make: a lap costs travel, and a lap plus a spool costs "
+        "damping, because the spool crosses it late and slowly rather than instantly. The last column "
+        "is the same fact in the units a controller sees: the %.0f%% lap, which is %.2f mm on a %.0f mm "
+        "spool, is a %.2f ms dead time at the slowest spool here and no dead time at all at the fastest."
+        % (first["zeta"], 1000.0 / (2.0 * math.pi * first["axis_hz"]), first["axis_hz"],
+           [r["zeta_eff"] for r in rows if abs(r["tau_s"] - 0.002) < 1e-9][0],
+           1000.0 * worst["tau_s"], worst["zeta_eff"], first["zeta"], worst["phase_deg"],
+           100.0 * 0.10,
+           first["lap_mm"], 1000.0 * SPOOL_TRAVEL_M, 1000.0 * worst["lap_s"]), width=92))
+    return "\n".join(out)
+
+
 def lap_table(rows) -> str:
     """The table on its own, for the page."""
     return "\n".join([ln for ln in lap_markdown(rows).splitlines() if ln.startswith("|")])

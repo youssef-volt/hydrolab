@@ -297,6 +297,25 @@ check("the lap costs the same share of the flow at half travel as of the opening
 check("the README quotes the lap table the code prints",
       all(ln in readme for ln in C.lap_table(lap).splitlines()))
 
+spool = C.spool_lag_rows()
+check("the spool's zero row is the damping the tables above quote, with no phase and no lag",
+      abs(spool[0]["zeta_eff"] - spool[0]["zeta"]) < 1e-12 and spool[0]["phase_deg"] == 0.0
+      and spool[0]["lap_s"] == 0.0, spool[0])
+check("and the phase it adds is atan(w tau) at the axis's own frequency",
+      all(abs(r["phase_deg"]
+              - math.degrees(math.atan(2.0 * math.pi * r["axis_hz"] * r["tau_s"]))) < 1e-9
+          for r in spool))
+check("so the damping the valve gives falls as 1 / (1 + (w tau)^2), which halves at 1 / w",
+      all(abs(r["zeta_eff"] - r["zeta"] / (1.0 + (2.0 * math.pi * r["axis_hz"] * r["tau_s"]) ** 2))
+          < 1e-12 for r in spool)
+      and any(abs(r["tau_s"] - 1.0 / (2.0 * math.pi * spool[0]["axis_hz"])) < 0.0005 for r in spool)
+      and min(abs(r["zeta_eff"] - 0.5 * r["zeta"]) for r in spool) < 0.1)
+check("and the lap becomes a time, -tau ln(1 - lap / travel), rather than a distance",
+      all(abs(r["lap_s"] + r["tau_s"] * math.log(1.0 - r["lap_mm"] / 1000.0 / C.SPOOL_TRAVEL_M))
+          < 1e-12 for r in spool), [(r["tau_s"], r["lap_s"]) for r in spool])
+check("the README quotes the spool-lag table and the paragraph that reads it",
+      C.spool_lag_markdown(C.spool_lag_rows()) in readme)
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 
