@@ -568,3 +568,97 @@ def lap_markdown(rows) -> str:
             last["flow_at_half_travel_lpm"], last["flow_no_lap_lpm"], last["dead_band_mm"]),
         width=92))
     return "\n".join(out)
+
+
+#: the angle the jet leaves a sharp-edged port at, degrees from the spool's axis - supplied, because
+#: no port here was measured. A right-angled jet (90) pushes nothing along the axis; a jet turned back
+#: toward the spool (60) pushes harder
+JET_ANGLES_DEG = (60.0, 69.0, 80.0, 90.0)
+
+#: the port areas the sweep walks, m2: a spool's opening is its land width times its travel, and a
+#: 4 mm land at part travel is a few square millimetres
+PORT_AREAS_M2 = (2e-6, 5e-6, 10e-6, 20e-6)
+
+
+def flow_force_n(flow_m3_s: float, area_m2: float, cd: float = 0.62,
+                 jet_angle_deg: float = 69.0, rho: float = RHO_KG_M3) -> float:
+    """The steady flow force on a spool: ``rho Q v cos(theta)`` with ``v = Q / (Cd A)``, N.
+
+    Oil that turns a corner to leave a port carries momentum with it, and the spool feels the reaction:
+    the force pushes the spool toward closing the port, which is why a valve's solenoid has to hold
+    against the flow it is passing and not only against its spring. Written with the jet's own velocity
+    it is ``rho Q v cos(theta)``; written with the pressure drop it is ``2 Cd A dp cos(theta)``, and the
+    two agree when ``Q`` is the flow that drop drives through that area - which the check does.
+    """
+    if flow_m3_s < 0.0 or area_m2 <= 0.0:
+        raise ValueError("a non-negative flow through a positive area")
+    if not 0.0 < jet_angle_deg <= 90.0:
+        raise ValueError("a jet angle between zero and ninety degrees")
+    velocity = flow_m3_s / (cd * area_m2)
+    return rho * flow_m3_s * velocity * math.cos(math.radians(jet_angle_deg))
+
+
+def pressure_override_pa(flow_m3_s: float, area_m2: float, cd: float = 0.62,
+                         rho: float = RHO_KG_M3) -> float:
+    """How far above its setting a valve's pressure rises to pass a flow, Pa: ``rho v^2 / 2``.
+
+    A relief valve cracks at its set pressure with no flow. Passing a flow needs a pressure drop across
+    its port, so the pressure it holds is the setting plus that drop - the override - and the drop goes
+    as the square of the flow, because the flow goes as the square root of the drop.
+    """
+    if flow_m3_s < 0.0 or area_m2 <= 0.0:
+        raise ValueError("a non-negative flow through a positive area")
+    velocity = flow_m3_s / (cd * area_m2)
+    return 0.5 * rho * velocity ** 2
+
+
+def flow_force_rows(flows_lpm=(5.0, 10.0, 20.0, 40.0), areas_m2=PORT_AREAS_M2,
+                    set_pa: float = 100e5, cd: float = 0.62, rho: float = RHO_KG_M3,
+                    jet_angle_deg: float = 69.0) -> list:
+    """The flow force and the pressure override, per port area and flow.
+
+    Both come off the same jet velocity, so the table is one sweep read two ways: the override is what
+    the circuit sees above its setting, and the force is what the solenoid has to hold.
+    """
+    rows = []
+    for area in areas_m2:
+        for lpm in flows_lpm:
+            q = lpm / 60000.0
+            override = pressure_override_pa(q, area, cd, rho)
+            rows.append({"area_mm2": 1e6 * area, "flow_lpm": lpm,
+                         "override_bar": override / 1e5,
+                         "override_pct": 100.0 * override / set_pa,
+                         "force_n": flow_force_n(q, area, cd, jet_angle_deg, rho)})
+    return rows
+
+
+def flow_force_markdown(rows) -> str:
+    """The matrix: a row per port, a column per flow, each cell the override over the force."""
+    import textwrap
+    areas = sorted({r["area_mm2"] for r in rows})
+    flows = sorted({r["flow_lpm"] for r in rows})
+    by = {(r["area_mm2"], r["flow_lpm"]): r for r in rows}
+    out = ["| port area | " + " | ".join("%.0f L/min" % f for f in flows) + " |",
+           "| ---: | " + " | ".join("---:" for _ in flows) + " |"]
+    for area in areas:
+        cells = []
+        for flow in flows:
+            r = by[(area, flow)]
+            cells.append("%.1f bar, %.1f N" % (r["override_bar"], r["force_n"]))
+        out.append("| %.0f mm2 | " % area + " | ".join(cells) + " |")
+    out.append("")
+    small = [r for r in rows if r["area_mm2"] == min(areas)]
+    big = [r for r in rows if r["area_mm2"] == max(areas)]
+    worst, best = small[-1], big[-1]
+    out.append(textwrap.fill(
+        "Each cell is the pressure the circuit sees above its setting, and the force the solenoid has "
+        "to hold, off the same jet. At the smallest port and the largest flow the override is %.0f bar "
+        "- %.0f%% of the setting - and the flow force is %.1f N, a solenoid's worth of force spent "
+        "holding a spool against its own flow. At %.0f mm2 the same flow costs %.1f bar and %.1f N. "
+        "Both go as the square of the flow, but they fall differently with the port: doubling the area "
+        "quarters the override and only halves the force, so the port is sized on the override and the "
+        "solenoid on the force. The 2 mm2 rows are not a valve at all - at 20 L/min that port needs "
+        "307%% of the setting across itself, which is a restrictor wearing a relief valve's name." % (
+            worst["override_bar"], worst["override_pct"], worst["force_n"],
+            best["area_mm2"], best["override_bar"], best["force_n"]), width=92))
+    return chr(10).join(out)

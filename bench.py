@@ -469,7 +469,7 @@ def replace_block(name, text):
     path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
 
 
-def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap):
+def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap, flow):
     DOCS.mkdir(exist_ok=True)
     css = ("body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;"
            "line-height:1.5;color:#16181d}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}"
@@ -478,7 +478,16 @@ def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap
            "th:first-child,td:first-child{text-align:left}")
     # tables as html
     def to_html(md):
-        rows = [l for l in md.strip().splitlines() if l.strip()]
+        #: the table ends at the first line that is not a row - a paragraph after it is prose for the
+        #: README, and letting it through puts paragraphs into the page as table rows (the check that
+        #: every <tr> has more than one cell catches exactly that)
+        rows = []
+        for line in md.strip().splitlines():
+            if not line.strip():
+                continue
+            if not line.startswith("|"):
+                break
+            rows.append(line)
         out = ["<table><thead><tr>"]
         for cell in rows[0].strip("|").split("|"):
             out.append("<th>%s</th>" % cell.strip())
@@ -507,7 +516,9 @@ def page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap
             "<h2>The hose as a line, which is not only a quarter-wave question</h2>",
             to_html(hose_line_table(line)),
             "<h2>The spool's lap, which is a dead band before it is anything else</h2>",
-            to_html(C.lap_table(lap))]
+            to_html(C.lap_table(lap)),
+            "<h2>The spool's flow force, and the pressure override</h2>",
+            to_html(C.flow_force_markdown(flow))]
     (DOCS / "index.html").write_text("\n".join(html) + "\n")
 
 
@@ -538,11 +549,13 @@ def main():
     replace_block("lap", C.lap_markdown(lap))
     spool = C.spool_lag_rows()
     replace_block("spool_lag", C.spool_lag_markdown(spool))
+    flow = C.flow_force_rows()
+    replace_block("flow_force", C.flow_force_markdown(flow))
     (RES / "bench.json").write_text(json.dumps(
         {"force": force, "speed": speed, "stiffness": stiff, "two_volume": two, "damping": damp,
          "air": air, "leak": leak, "hose": hose, "differential": diff,
-         "regeneration": regen, "lap": lap, "spool_lag": spool}, indent=1))
-    page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap)
+         "regeneration": regen, "lap": lap, "spool_lag": spool, "flow_force": flow}, indent=1))
+    page(force, speed, diff, regen, stiff, damp, air, leak, hose, line, two, lap, flow)
     print(force_markdown(force)); print(); print(speed_markdown(speed)); print()
     print(stiffness_markdown(stiff)); print(); print(damping_markdown(damp)); print()
     print(air_markdown(air)); print(); print(leak_markdown(leak)); print()

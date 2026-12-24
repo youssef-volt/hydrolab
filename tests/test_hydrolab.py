@@ -316,6 +316,32 @@ check("and the lap becomes a time, -tau ln(1 - lap / travel), rather than a dist
 check("the README quotes the spool-lag table and the paragraph that reads it",
       C.spool_lag_markdown(C.spool_lag_rows()) in readme)
 
+# --- the flow force and the override -----------------------------------------------------
+_ff = C.flow_force_rows()
+check("zero flow is zero force and zero override",
+      C.flow_force_n(0.0, 5e-6) == 0.0 and C.pressure_override_pa(0.0, 5e-6) == 0.0)
+_q_own = 0.62 * 5e-6 * math.sqrt(2.0 * 100e5 / 850.0)
+check("the two forms of the flow force are the same expression at the orifice's own flow",
+      abs(C.flow_force_n(_q_own, 5e-6) - 2.0 * 0.62 * 5e-6 * 100e5 * math.cos(math.radians(69.0)))
+      < 1e-12, (C.flow_force_n(_q_own, 5e-6), 2.0 * 0.62 * 5e-6 * 100e5))
+#: cos(90 degrees) is 6.1e-17 in floating point rather than zero, so the tolerance is a nanonewton
+#: and not zero - the control is that the force is nothing, not that the arithmetic is exact
+check("a jet at ninety degrees to the axis pushes nothing along it",
+      abs(C.flow_force_n(20.0 / 60000.0, 5e-6, jet_angle_deg=90.0)) < 1e-9,
+      C.flow_force_n(20.0 / 60000.0, 5e-6, jet_angle_deg=90.0))
+check("both the override and the force go as the square of the flow",
+      abs(C.pressure_override_pa(2 * 20.0 / 60000.0, 5e-6)
+          / C.pressure_override_pa(20.0 / 60000.0, 5e-6) - 4.0) < 1e-12
+      and abs(C.flow_force_n(2 * 20.0 / 60000.0, 5e-6)
+              / C.flow_force_n(20.0 / 60000.0, 5e-6) - 4.0) < 1e-12)
+check("doubling the port quarters the override and halves the force",
+      abs(C.pressure_override_pa(20.0 / 60000.0, 10e-6)
+          / C.pressure_override_pa(20.0 / 60000.0, 5e-6) - 0.25) < 1e-12
+      and abs(C.flow_force_n(20.0 / 60000.0, 10e-6)
+              / C.flow_force_n(20.0 / 60000.0, 5e-6) - 0.5) < 1e-12)
+check("the README quotes the flow-force table and the paragraph that reads it",
+      C.flow_force_markdown(_ff) in readme)
+
 check("the README states the number of checks this file runs",
       ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
 

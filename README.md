@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 98 checks
+python3 tests/test_hydrolab.py         # 104 checks
 ```
 
 ## Force
@@ -501,6 +501,51 @@ is a property of the axis and the spool together rather than of the valve alone 
 frequency quoted for a hydraulic axis is a frequency for a spool that is fast against it, and this
 one is 70 Hz, which is where a 1 ms valve is the boundary rather than a comfortable choice.
 
+## The spool's flow force, and the pressure override
+
+The Limits end on two things the valve does not have: the flow force on its spool, and the pressure
+override. Both come off the same jet.
+
+Oil that turns a corner to leave a port carries momentum with it, and the spool feels the reaction.
+Written with the jet's own velocity the force is ``rho Q v cos(theta)`` with ``v = Q / (Cd A)``;
+written with the pressure drop it is ``2 Cd A dp cos(theta)``, and the two are the same expression
+when ``Q`` is the flow that drop drives through that area - which is one of the checks. The force
+pushes the spool toward closing its port, so a solenoid holds against the flow it is passing and not
+only against its spring.
+
+The override is the other side of the same coin. A relief valve cracks at its setting with no flow;
+passing a flow needs a pressure drop across its port, so the pressure it holds is the setting plus
+that drop, ``rho v^2 / 2``. That is what the circuit actually sees above the number on the valve.
+
+```sh
+python3 -c "from hydrolab import cylinder as C; print(C.flow_force_markdown(C.flow_force_rows()))"
+```
+
+<!-- flow_force:start -->
+| port area | 5 L/min | 10 L/min | 20 L/min | 40 L/min |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 mm2 | 19.2 bar, 1.7 N | 76.8 bar, 6.8 N | 307.1 bar, 27.3 N | 1228.5 bar, 109.2 N |
+| 5 mm2 | 3.1 bar, 0.7 N | 12.3 bar, 2.7 N | 49.1 bar, 10.9 N | 196.6 bar, 43.7 N |
+| 10 mm2 | 0.8 bar, 0.3 N | 3.1 bar, 1.4 N | 12.3 bar, 5.5 N | 49.1 bar, 21.8 N |
+| 20 mm2 | 0.2 bar, 0.2 N | 0.8 bar, 0.7 N | 3.1 bar, 2.7 N | 12.3 bar, 10.9 N |
+
+Each cell is the pressure the circuit sees above its setting, and the force the solenoid has
+to hold, off the same jet. At the smallest port and the largest flow the override is 1228
+bar - 1228% of the setting - and the flow force is 109.2 N, a solenoid's worth of force
+spent holding a spool against its own flow. At 20 mm2 the same flow costs 12.3 bar and 10.9
+N. Both go as the square of the flow, but they fall differently with the port: doubling the
+area quarters the override and only halves the force, so the port is sized on the override
+and the solenoid on the force. The 2 mm2 rows are not a valve at all - at 20 L/min that port
+needs 307% of the setting across itself, which is a restrictor wearing a relief valve's
+name.
+<!-- flow_force:end -->
+
+Two controls sit in the arithmetic rather than in the table: zero flow gives zero force and zero
+override on both forms, and a jet at ninety degrees to the axis pushes nothing along it - the cosine
+is the whole of the angle's effect, so a port that turns the flow fully sideways has no steady force
+at all. What is not modelled is the transient: a spool that is moving sees a flow force that changes
+as its port opens, and this is the steady number at a fixed opening.
+
 ## Limits
 
 - **A model, not a machine.** No cylinder, valve or oil was measured. The bore, rod, stroke, pressure,
@@ -546,7 +591,11 @@ one is 70 Hz, which is where a 1 ms valve is the boundary rather than a comforta
   falls as `1 / (1 + (w tau)^2)` and the lap becomes a time rather than a distance. The damping halves
   at `1 / w` - 2.3 ms at this axis's 70 Hz - and a 10 ms spool leaves 0.05 of the 0.95 the tables above
   quote, so a frequency quoted for a hydraulic axis is a frequency for a spool that is fast against it.
-  What is still absent is the spool's flow force and its pressure override.
+  Both are in now (`flow_force_rows`, the section below): the steady force on the spool is
+  `rho Q v cos(theta)` and the override is `rho v^2 / 2` off the same jet, so at 20 L/min a 5 mm2 port
+  holds 49 bar above a 100 bar setting and pushes 10.9 N on the spool - and a 2 mm2 port would need
+  307% of the setting across itself, which is a restrictor rather than a valve. What is still absent
+  is the transient force on a spool that is moving.
 - **The load is a mass on a spring.** No friction, no structural compliance, and no external force,
   and gravity enters only as a static pressure: `hanging_load_rows`, the section above, sweeps a
   hanging load and finds that the weight reaches the spring through the gas and nowhere else. With no
