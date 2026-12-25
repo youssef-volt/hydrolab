@@ -1,4 +1,5 @@
 """Every check this repository runs. No pytest: python3 tests/test_hydrolab.py"""
+import re
 import math
 import os
 import sys
@@ -401,7 +402,10 @@ check("with no rod there is no regenerated circuit: the spring and the force bot
 check("the README quotes the regenerated table and the paragraphs that read it",
       C.regenerative_markdown(_rg) in readme)
 
-check("the README states the number of checks this file runs",
-      ("%d checks" % (ran[0] + 1)) in readme, ran[0] + 1)
+#: every count the README states, not one string: the README carries one today, and a second one
+#: added later would otherwise sit unchecked while this one kept matching.
+_quoted = [int(m) for m in re.findall(r"(\d+) checks", readme)]
+check("every count of checks the README states is the number this file runs",
+      bool(_quoted) and all(q == ran[0] + 1 for q in _quoted), _quoted)
 
 print("all %d checks passed" % ran[0])
