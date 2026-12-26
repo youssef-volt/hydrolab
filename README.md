@@ -1,5 +1,9 @@
 # Hydrolab
 
+<p align="center">
+  <img alt="ci" src="https://github.com/youssef-volt/hydrolab/actions/workflows/ci.yml/badge.svg">
+</p>
+
 A cylinder and the valve that feeds it, in closed form: what it pushes, how fast it moves, how stiff
 the oil and the hose make it, and what the valve's own opening does to the damping. Nothing here was measured; the
 bore, the rod, the pressure, the oil and the valve's coefficients are plausible values for a small
@@ -9,6 +13,11 @@ press, and every one of them is a number you supply.
 python3 bench.py                       # every table below, and the page
 python3 tests/test_hydrolab.py         # 121 checks
 ```
+
+The workflow in `.github/workflows/ci.yml` runs both of those on every push - it deletes `results/`
+and `docs/`, regenerates them, and requires the README and the page back byte for byte and
+`results/bench.json` back to a relative 1e-9 - so the badge is the check rather than a claim about it.
+There is nothing to install: the bench and the checks are standard library only.
 
 ## Force
 
