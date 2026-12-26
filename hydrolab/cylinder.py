@@ -151,6 +151,95 @@ def valve_flow_m3_s(opening_m: float, dp_pa: float, width_m: float = 0.004,
     return cd * width_m * opening_m * math.sqrt(2.0 * dp_pa / rho)
 
 
+#: the spool openings the back-pressured section sweeps, m, and the pressures the circuit runs between
+BACK_OPENINGS_M = (0.0002, 0.0005, 0.001, 0.002)
+BACK_SUPPLY_PA = 100.0e5
+BACK_TANK_PA = 0.0
+#: the loads it sweeps, N: nothing, and half the stall force of the 50 mm bore at that supply
+BACK_LOADS_N = (0.0, 10.0e3)
+
+
+def back_pressured_speed_m_s(opening_in_m: float, opening_out_m: float, load_n: float = 0.0,
+                             bore_m: float = BORE_M, rod_m: float = ROD_M,
+                             supply_pa: float = BACK_SUPPLY_PA, tank_pa: float = BACK_TANK_PA,
+                             width_m: float = 0.004, cd: float = 0.62,
+                             rho: float = RHO_KG_M3) -> dict:
+    """A cylinder with a valve on each side, solved in closed form.
+
+    The Limits say the back-pressured circuit is missing: one valve on the inlet, so the rod side is
+    whatever the return line happens to be. Put a second valve there and the two pressures are set by
+    two orifices and the load at once, which is three equations in three unknowns:
+
+        Q  = K_in  sqrt(2 (Ps - P1) / rho) = K_out sqrt(2 (P2 - Pt) / rho)
+        P1 A1 - P2 A2 = F
+
+    with ``K = cd w x``. Writing ``k = 2 K^2 / rho`` so that ``dp = Q^2 / k``, the two orifice
+    equations give ``P1 = Ps - Q^2/k_in`` and ``P2 = Pt + Q^2/k_out``, and the force balance is then
+    linear in ``Q^2``:
+
+        Q = sqrt((A1 Ps - A2 Pt - F) / (A1/k_in + A2/k_out))
+
+    The control is the open return valve: as ``k_out`` grows the second term vanishes, ``P2`` goes to
+    the tank and the answer is the single-valve circuit the other sections compute.
+    """
+    if opening_in_m <= 0.0 or opening_out_m <= 0.0:
+        raise ValueError("both valves have to be open")
+    a1 = piston_area_m2(bore_m, 0.0)
+    a2 = piston_area_m2(bore_m, rod_m)
+    k_in = 2.0 * (cd * width_m * opening_in_m) ** 2 / rho
+    k_out = 2.0 * (cd * width_m * opening_out_m) ** 2 / rho
+    driving = a1 * supply_pa - a2 * tank_pa - load_n
+    if driving <= 0.0:
+        return {"flow_m3_s": 0.0, "speed_m_s": 0.0, "p1_pa": supply_pa, "p2_pa": tank_pa,
+                "stalled": True}
+    q2 = driving / (a1 / k_in + a2 / k_out)
+    q = math.sqrt(q2)
+    return {"flow_m3_s": q, "speed_m_s": q / a1, "p1_pa": supply_pa - q2 / k_in,
+            "p2_pa": tank_pa + q2 / k_out, "stalled": False}
+
+
+def back_pressured_rows(openings=BACK_OPENINGS_M, loads=BACK_LOADS_N,
+                        return_opening_m: float = 0.002) -> list:
+    """What a second valve costs in speed and puts back in pressure, swept over the inlet opening."""
+    rows = []
+    for load in loads:
+        for opening in openings:
+            two = back_pressured_speed_m_s(opening, return_opening_m, load)
+            one = back_pressured_speed_m_s(opening, 1.0e6, load)     # a return valve that is a pipe
+            rows.append({"opening_mm": 1000.0 * opening, "load_n": load,
+                         "speed_mm_s": 1000.0 * two["speed_m_s"],
+                         "p1_bar": two["p1_pa"] / 1e5, "p2_bar": two["p2_pa"] / 1e5,
+                         "single_mm_s": 1000.0 * one["speed_m_s"],
+                         "cost_pct": 100.0 * (1.0 - two["speed_m_s"] / one["speed_m_s"])
+                         if one["speed_m_s"] > 0.0 else None,
+                         "return_opening_mm": 1000.0 * return_opening_m})
+    return rows
+
+
+def back_pressured_markdown(rows) -> str:
+    import textwrap
+    out = ["| inlet opening (mm) | load (kN) | speed (mm/s) | inlet pressure (bar) "
+           "| rod-side pressure (bar) | the same circuit with an open return (mm/s) | it costs |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.2f | %.0f | %.1f | %.1f | %.1f | %.1f | %s |"
+                   % (r["opening_mm"], r["load_n"] / 1000.0, r["speed_mm_s"], r["p1_bar"],
+                      r["p2_bar"], r["single_mm_s"],
+                      "-" if r["cost_pct"] is None else "%.0f%%" % r["cost_pct"]))
+    out.append("")
+    widest = max(rows, key=lambda r: r["opening_mm"])
+    out.append(textwrap.fill(
+        "Two orifices in series do not halve the flow, and the table is the reason to care: the rod "
+        "side is now at a pressure the load and the return valve choose between them, so the same "
+        "inlet opening delivers less speed than it would against an open return - %.0f%% less at the "
+        "widest opening here, with the rod side at %.0f bar where the single-valve circuit would "
+        "have it at zero. The control is the closed form itself: widen the return valve towards a "
+        "pipe and the rod-side pressure goes to the tank and the speed to the single-valve number, "
+        "which is the check the suite holds."
+        % (widest["cost_pct"] or 0.0, widest["p2_bar"]), width=92))
+    return "\n".join(out)
+
+
 def valve_gain_m2_s(opening_m: float, dp_pa: float, width_m: float = 0.004,
                     cd: float = 0.62, rho: float = RHO_KG_M3) -> float:
     """dQ/dx at that opening, m2/s per m of spool travel."""

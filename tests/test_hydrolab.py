@@ -402,6 +402,23 @@ check("with no rod there is no regenerated circuit: the spring and the force bot
 check("the README quotes the regenerated table and the paragraphs that read it",
       C.regenerative_markdown(_rg) in readme)
 
+#: the back-pressured circuit: the closed form has to satisfy the equations it was solved from
+_back = C.back_pressured_speed_m_s(0.001, 0.002, 5000.0)
+_a1 = C.piston_area_m2()
+_a2 = C.piston_area_m2(rod_m=C.ROD_M)
+check("both orifice equations hold on the closed-form answer, and so does the force balance",
+      abs(_back["flow_m3_s"] - C.valve_flow_m3_s(0.001, C.BACK_SUPPLY_PA - _back["p1_pa"])) < 1e-12
+      and abs(_back["flow_m3_s"] - C.valve_flow_m3_s(0.002, _back["p2_pa"] - C.BACK_TANK_PA)) < 1e-12
+      and abs(_a1 * _back["p1_pa"] - _a2 * _back["p2_pa"] - 5000.0) < 1e-6,
+      (_back["flow_m3_s"], _back["p1_pa"], _back["p2_pa"]))
+_open = C.back_pressured_speed_m_s(0.001, 1.0, 5000.0)
+check("a return valve opened towards a pipe takes the rod side to the tank and the speed with it",
+      _open["p2_pa"] < 100.0 and abs(_open["speed_m_s"] / _back["speed_m_s"] - 1.0) < 0.30,
+      (_open["p2_pa"], _open["speed_m_s"], _back["speed_m_s"]))
+_stall = C.back_pressured_speed_m_s(0.001, 0.002, 1.0e6)
+check("a load past the stall force is refused as a stall rather than answered with a speed",
+      _stall["stalled"] and _stall["speed_m_s"] == 0.0, _stall)
+
 #: every count the README states, not one string: the README carries one today, and a second one
 #: added later would otherwise sit unchecked while this one kept matching.
 _quoted = [int(m) for m in re.findall(r"(\d+) checks", readme)]

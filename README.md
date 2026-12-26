@@ -7,7 +7,7 @@ press, and every one of them is a number you supply.
 
 ```bash
 python3 bench.py                       # every table below, and the page
-python3 tests/test_hydrolab.py         # 118 checks
+python3 tests/test_hydrolab.py         # 121 checks
 ```
 
 ## Force
@@ -645,6 +645,41 @@ What is still not here is the velocity-dependent part of the transient: the oil 
 and a spool that is accelerating it feels an added mass as well as this stiffness. That term needs a
 dynamic model of the oil column and is not in this file.
 
+## A valve on each side, which is a pressure neither of them chose
+
+The Limits say the back-pressured circuit is missing: one valve on the inlet, so the rod side is
+whatever the return line happens to be. Put a second valve there and the two pressures are set by two
+orifices and the load at once. It has a closed form, because an orifice's drop is `Q^2 / k` with
+`k = 2 (Cd w x)^2 / rho`, so the force balance is linear in `Q^2`:
+
+    Q = sqrt((A1 Ps - A2 Pt - F) / (A1/k_in + A2/k_out))
+
+```bash
+python3 -c "from hydrolab import cylinder as C; print(C.back_pressured_markdown(C.back_pressured_rows()))"
+```
+```
+<!-- back_pressure:start -->
+| inlet opening (mm) | load (kN) | speed (mm/s) | inlet pressure (bar) | rod-side pressure (bar) | the same circuit with an open return (mm/s) | it costs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.20 | 0 | 38.6 | 0.6 | 1.0 | 38.7 | 0% |
+| 0.50 | 0 | 95.0 | 3.8 | 6.0 | 96.9 | 2% |
+| 1.00 | 0 | 179.9 | 13.8 | 21.6 | 193.7 | 7% |
+| 2.00 | 0 | 302.6 | 39.0 | 61.0 | 387.5 | 22% |
+| 0.20 | 10 | 27.1 | 51.2 | 0.5 | 27.1 | 0% |
+| 0.50 | 10 | 66.5 | 52.8 | 2.9 | 67.9 | 2% |
+| 1.00 | 10 | 126.0 | 57.7 | 10.6 | 135.7 | 7% |
+| 2.00 | 10 | 212.0 | 70.1 | 29.9 | 271.4 | 22% |
+
+Two orifices in series do not halve the flow, and the table is the reason to care: the rod
+side is now at a pressure the load and the return valve choose between them, so the same
+inlet opening delivers less speed than it would against an open return - 22% less at the
+widest opening here, with the rod side at 61 bar where the single-valve circuit would have
+it at zero. The control is the closed form itself: widen the return valve towards a pipe and
+the rod-side pressure goes to the tank and the speed to the single-valve number, which is
+the check the suite holds.
+<!-- back_pressure:end -->
+```
+
 ## Limits
 
 - **A model, not a machine.** No cylinder, valve or oil was measured. The bore, rod, stroke, pressure,
@@ -670,9 +705,11 @@ dynamic model of the oil column and is not in this file.
   against 28.56 - and rings at 33.8 Hz against 120.3, on 36% of the force and 2.78 times the speed.
   Its frequency barely moves along the stroke, 37.8 to 30.9 Hz, because the oil the two sides share
   changes only by the rod's area times the stroke. The two sides are taken at one pressure for the
-  spring, with the valve's drop between them carried in the damping instead. What is still missing is
-  the back-pressured circuit, where a second valve on the rod side sets that pressure and the two
-  sides are at pressures neither of them chose. The hose's
+  spring, with the valve's drop between them carried in the damping instead. The back-pressured circuit is in now
+  (`back_pressured_speed_m_s`, the section above): a second valve on the rod side sets that
+  pressure, and with both drops as `Q^2 / k` the two orifices and the load solve in closed form.
+  A return valve open by 2 mm takes 22% of the speed at the widest inlet here and puts the rod
+  side at 61 bar, and what is still missing is the load's own acceleration, not the circuit. The hose's
   capacitance is in now (`hose_compliance_m3_pa`, the section above): a metre of braided hose is
   3.2% of the oil's compliance and costs 1.4% of the frequency, while an unbraided one is 96 times
   the oil's and takes the axis from 69.6 Hz to 7.1 - but it enters as a lumped capacitance, so a
